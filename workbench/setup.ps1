@@ -76,7 +76,16 @@ $ocrTried = Join-Path $logDir "tesseract-tried"
 if (-not (Have "tesseract") -and -not (Test-Path "$env:ProgramFiles\Tesseract-OCR\tesseract.exe") -and -not (Test-Path $ocrTried)) {
   New-Item -ItemType File -Force $ocrTried | Out-Null
   Say "   … 安装 tesseract(读视频画面文字,可选;会弹一次管理员授权,点「否」也不影响写总结)" "   … installing tesseract (reads on-screen text; optional — Windows asks for admin permission once; saying No doesn't affect summaries)"
-  winget install -e --id UB-Mannheim.TesseractOCR --accept-package-agreements --accept-source-agreements --silent | Out-Host
+  # 安装包在 GitHub 上,国内常常下不动:最多等 5 分钟,下不完就跳过,不耽误打开工作台
+  $wg = (Get-Command winget).Source
+  $proc = Start-Process -FilePath $wg -ArgumentList "install -e --id UB-Mannheim.TesseractOCR --accept-package-agreements --accept-source-agreements --silent" -NoNewWindow -PassThru
+  $ocrWait = if ($env:WB_TESSERACT_WAIT) { [int]$env:WB_TESSERACT_WAIT } else { 300 }      # 秒;测试时可以调短
+  if (-not $proc.WaitForExit($ocrWait * 1000)) {
+    try { Stop-Process -Id $proc.Id -Force } catch {}
+    Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -like "tesseract-ocr*setup*" } | Stop-Process -Force -ErrorAction SilentlyContinue
+    Write-Host ""
+    Say "   ! tesseract 5 分钟没下载完,先跳过(只影响读视频画面文字,不影响写总结);以后不再自动装" "   ! tesseract didn't download within 5 minutes; skipped (only affects reading on-screen text, not summaries). It won't be retried automatically"
+  }
 }
 
 Say "== Python 依赖" "== Python dependencies"
