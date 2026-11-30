@@ -7,6 +7,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 90
     env:
+      WB_TESSERACT_WAIT: "3"
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
@@ -57,3 +58,14 @@ jobs:
           "marked after: " + @(Get-ChildItem -LiteralPath $root -Recurse -File | Where-Object { Get-Item -LiteralPath $_.FullName -Stream Zone.Identifier -ErrorAction SilentlyContinue }).Count
           "tesseract-tried marker: " + (Test-Path (Join-Path $env:USERPROFILE ".local\share\lecture-summary-toolkit\tesseract-tried"))
           if (-not $ok) { exit 1 }
+      - name: Second launch (should skip tesseract and be quick)
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:USERPROFILE "Desktop\课程总结工作台"
+          $log2 = Join-Path $env:RUNNER_TEMP "bat2.log"
+          $t0 = Get-Date
+          $p = Start-Process cmd.exe -ArgumentList "/c", "`"`"$(Join-Path $root '启动工作台.bat')`" > `"$log2`" 2>&1 < nul`"" -WorkingDirectory $root -PassThru -WindowStyle Hidden
+          $p.WaitForExit(600000) | Out-Null
+          "second launch took {0:N0} s, exited: {1}" -f ((Get-Date) - $t0).TotalSeconds, $p.HasExited
+          Get-Content $log2 -Encoding utf8
+          if (Select-String -Path $log2 -Pattern "installing tesseract" -Quiet) { "FAIL: tesseract retried"; exit 1 }
