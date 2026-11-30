@@ -20,7 +20,7 @@ jobs:
         shell: pwsh
         run: |
           $d = Join-Path $env:USERPROFILE "Desktop"; New-Item -ItemType Directory -Force $d | Out-Null
-          gh release download v0.8.5 -R ${{ github.repository }} -p lecture-workbench-zh-windows.zip -D $d
+          gh release download v0.8.6 -R ${{ github.repository }} -p lecture-workbench-zh-windows.zip -D $d
           Expand-Archive (Join-Path $d lecture-workbench-zh-windows.zip) -DestinationPath $d -Force
           Get-ChildItem $d
       - name: Overlay the fixed launcher files from this branch
@@ -29,6 +29,8 @@ jobs:
           $root = Join-Path $env:USERPROFILE "Desktop\课程总结工作台"
           Copy-Item workbench\setup.ps1 (Join-Path $root "workbench\setup.ps1") -Force
           Copy-Item "启动工作台.bat" $root -Force
+          Get-ChildItem -LiteralPath $root -Recurse -File | ForEach-Object { Set-Content -LiteralPath $_.FullName -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3" }
+          "marked before: " + @(Get-ChildItem -LiteralPath $root -Recurse -File | Where-Object { Get-Item -LiteralPath $_.FullName -Stream Zone.Identifier -ErrorAction SilentlyContinue }).Count
       - name: Double-click the bat (run like a user, log everything)
         shell: pwsh
         run: |
@@ -51,4 +53,7 @@ jobs:
           "===== install-log.txt ====="
           Get-Content (Join-Path $env:USERPROFILE ".local\share\lecture-summary-toolkit\install-log.txt") -Encoding utf8 -ErrorAction SilentlyContinue
           Get-ChildItem (Join-Path $env:USERPROFILE ".local\share") -Recurse -Depth 1 -ErrorAction SilentlyContinue | Select-Object FullName, Length
+          $root = Join-Path $env:USERPROFILE "Desktop\课程总结工作台"
+          "marked after: " + @(Get-ChildItem -LiteralPath $root -Recurse -File | Where-Object { Get-Item -LiteralPath $_.FullName -Stream Zone.Identifier -ErrorAction SilentlyContinue }).Count
+          "tesseract-tried marker: " + (Test-Path (Join-Path $env:USERPROFILE ".local\share\lecture-summary-toolkit\tesseract-tried"))
           if (-not $ok) { exit 1 }

@@ -47,6 +47,16 @@ Say "== 总结工作台:检查和安装($(Stamp);安装记录:$installLog)" "== 
 if (-not $keepAwake) { Say "   (没能阻止电脑自动睡眠;装的时候请别让电脑睡着)" "   (Could not stop the PC from sleeping; please keep it awake while installing)" }
 Say "   第一次要下载约 2 GB,网慢的话要半小时以上;下面一直有新的进度就是正常在装,别关窗口" "   The first run downloads about 2 GB and can take over half an hour on a slow connection; as long as new lines keep appearing it is working — keep this window open"
 Refresh-Path
+# 从网上下载的压缩包解压后,每个文件都带「来自网络」标记,双击启动文件时 Windows 每次都弹安全提示。
+# 这里把整个工作台文件夹的标记去掉:第一次那下还会弹,之后就不弹了(只动这个文件夹里的文件)
+$pkgRoot = Split-Path -Parent $PSScriptRoot
+try {
+  $marked = @(Get-ChildItem -LiteralPath $pkgRoot -Recurse -File -ErrorAction SilentlyContinue | Where-Object { Get-Item -LiteralPath $_.FullName -Stream Zone.Identifier -ErrorAction SilentlyContinue })
+  if ($marked.Count) {
+    $marked | Unblock-File -ErrorAction SilentlyContinue
+    Say "   ✓ 解除了 $($marked.Count) 个文件的「来自网络」标记,下次双击启动文件不会再被拦" "   ✓ Removed the 'downloaded from the internet' mark from $($marked.Count) files; the start file won't be blocked next time"
+  }
+} catch {}
 if (-not (Have "winget")) {
   Say "没找到 winget(Windows 自带的软件安装器)。请在 Microsoft Store 里安装或更新「应用安装程序 / App Installer」,再双击一次 启动工作台.bat。" `
       "winget (Windows' built-in installer) was not found. Install or update 'App Installer' from the Microsoft Store, then double-click the start file (Start Workbench.bat) again."
@@ -61,8 +71,11 @@ foreach ($p in $pkgs) {
   if (-not (Have $p[0])) { Say "   ! $($p[0]) 装完还找不到;关掉这个窗口,再双击一次 启动工作台.bat" "   ! $($p[0]) still not found; close this window and double-click Start Workbench.bat again"; exit 1 }
 }
 # 可选:读视频画面文字(课程总结对课件页码用)。装不上不影响别的功能;课件 PDF 用 Python 包 pypdf 读,不用另装
-if (-not (Have "tesseract") -and -not (Test-Path "$env:ProgramFiles\Tesseract-OCR\tesseract.exe")) {
-  Say "   … 安装 tesseract(读视频画面文字,可选)" "   … installing tesseract (reads on-screen text; optional)"
+# 它的安装程序要管理员权限(会弹「是否允许此应用对你的设备进行更改」),所以只试一次:点了「否」或没装上,以后不再弹
+$ocrTried = Join-Path $logDir "tesseract-tried"
+if (-not (Have "tesseract") -and -not (Test-Path "$env:ProgramFiles\Tesseract-OCR\tesseract.exe") -and -not (Test-Path $ocrTried)) {
+  New-Item -ItemType File -Force $ocrTried | Out-Null
+  Say "   … 安装 tesseract(读视频画面文字,可选;会弹一次管理员授权,点「否」也不影响写总结)" "   … installing tesseract (reads on-screen text; optional — Windows asks for admin permission once; saying No doesn't affect summaries)"
   winget install -e --id UB-Mannheim.TesseractOCR --accept-package-agreements --accept-source-agreements --silent | Out-Host
 }
 
