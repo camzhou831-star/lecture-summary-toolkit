@@ -101,10 +101,7 @@ def main():
     ffmpeg, ffprobe = deps.exe("ffmpeg"), deps.exe("ffprobe")
     model = deps.ensure_model(model_name)
 
-    vad_args = []                                    # 静音检测(VAD):只把有人声的片段送给 whisper,静音段不再产生 "Thank you." 一类幻觉
-    if env.get("NO_VAD", "0") != "1":
-        vad_args = ["--vad", "-vm", deps.short_path(deps.ensure_vad()), "--vad-threshold", "0.5",
-                    "--vad-min-speech-duration-ms", "250", "--vad-speech-pad-ms", "200"]
+    vad = deps.ensure_vad() if env.get("NO_VAD", "0") != "1" else None   # 静音检测(VAD):只把有人声的片段送给 whisper,静音段不再产生 "Thank you." 一类幻觉
     prompt = ""                                      # 术语表:喂给 whisper 的 --prompt 提高专有名词准确率;术语表属于课程数据,不进工具仓库
     course_root = env.get("COURSE_ROOT") or os.path.dirname(TOOLS)
     glossary = env.get("GLOSSARY") or glossary_for(env.get("OUT_BASE") or inp, course_root)
@@ -119,8 +116,24 @@ def main():
     no_gpu = env.get("NO_GPU", "0") == "1"
 
     with tempfile.TemporaryDirectory(prefix="transcribe_") as tmp:
-        tmp_s = deps.short_path(tmp)
+        # whisper.cpp 在 Windows 上按系统代码页读文件名:用户名是中文(如 C:\Users\小可爱)、电脑又关了 8.3 短路径时,
+        # 模型路径会变成乱码、打不开,whisper 直接中止(0xC0000409,12-01 朋友实测)。所以 whisper 一律在临时目录里跑(cwd),
+        # 音频 / 输出用相对文件名,模型和 VAD 模型的路径不是纯英文时硬链接进临时目录(同盘不占空间;不同盘才复制)
+        tmp_s = tmp
         wav, out = os.path.join(tmp_s, "audio.wav"), os.path.join(tmp_s, "out")
+        def wref(path, name):
+            s_ = deps.short_path(path)
+            if s_.isascii(): return s_
+            dst = os.path.join(tmp, name)
+            if not os.path.exists(dst):
+                try: os.link(path, dst)
+                except OSError:
+                    log(f"== 路径里有中文,复制 {os.path.basename(path)} 到临时目录...")
+                    shutil.copy2(path, dst)
+            return name
+        model_arg = wref(model, "model.bin")
+        vad_args = ["--vad", "-vm", wref(vad, "vad.bin"), "--vad-threshold", "0.5",
+                    "--vad-min-speech-duration-ms", "250", "--vad-speech-pad-ms", "200"] if vad else []
         log("== 提取音频...")
         r = subprocess.run([ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", inp, "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", wav])
         if r.returncode != 0: sys.exit("错误: ffmpeg 提取音频失败")
@@ -135,9 +148,9 @@ def main():
         def whisper_chain(wav_in, out_in):
             """一段音频跑完整的失败回退链,返回最后的退出码;产物是 out_in.srt / .txt"""
             def run_whisper(*extra, exe=whisper, quiet=True):
-                cmd = [exe, "-m", deps.short_path(model), "-f", wav_in, "-l", lang, "-t", threads, *mode_args, *extra,
-                       "--output-srt", "--output-txt", "--output-file", out_in, *(["--no-prints"] if quiet else [])]
-                return subprocess.run(cmd, env=dict(os.environ, **mode_env)).returncode
+                cmd = [exe, "-m", model_arg, "-f", os.path.basename(wav_in), "-l", lang, "-t", threads, *mode_args, *extra,
+                       "--output-srt", "--output-txt", "--output-file", os.path.basename(out_in), *(["--no-prints"] if quiet else [])]
+                return subprocess.run(cmd, cwd=tmp, env=dict(os.environ, **mode_env)).returncode
             rc = run_whisper(*gpu, *vad_args, *prompt_args, "--suppress-nst")
             if rc != 0 and not gpu:
                 log(f"== whisper-cli 失败(退出码 {rc}),改用 CPU(--no-gpu)重试...")   # 沙箱里 Metal 会段错误、CUDA 驱动或显卡不支持;慢很多,但能跑

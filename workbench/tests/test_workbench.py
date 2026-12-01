@@ -1526,7 +1526,8 @@ def test_safe_cpu_copy_keeps_only_avx2_variant(tmp_path, monkeypatch):
     left = sorted(os.listdir(os.path.dirname(cli)))
     assert cli.endswith("whisper-cli.exe") and left == ["ggml-base.dll", "ggml-cpu-haswell.dll", "ggml.dll", "whisper-cli.exe", "whisper.dll"]
     assert deps.safe_cpu_cli() == cli                                   # 第二次直接复用
-    assert deps.mode_args({"mode": "cpu-avx2"}) == (cli, ["--no-gpu"], {})
+    assert deps.mode_args({"mode": "cpu-avx2", "v": deps.SETTINGS_V}) == (cli, ["--no-gpu"], {})
+    assert deps.mode_args({"mode": "cpu"}) == (None, [], {})            # 旧版自检(中文用户名下全失败)记的 cpu 不作数,先试显卡
 
 
 def test_long_audio_chunking_helpers(monkeypatch):

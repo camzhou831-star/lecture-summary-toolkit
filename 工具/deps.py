@@ -63,7 +63,15 @@ def probe_whisper(cli, model, wav=None, args=(), env=None):
         if not wav:
             wav = os.path.join(d, "silence.wav")
             with wave.open(wav, "wb") as w: w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000); w.writeframes(b"\0" * 32000)
-        try: r = subprocess.run([cli, "-m", short_path(model), "-f", short_path(wav), "-l", "en", *args], capture_output=True, text=True,
+        # 同 transcribe.py:Windows 上中文路径 whisper 打不开,在临时目录里用相对文件名跑,模型不是纯英文路径时硬链接进来
+        m = short_path(model)
+        if not m.isascii():
+            try: os.link(model, os.path.join(d, "model.bin"))
+            except OSError: shutil.copy2(model, os.path.join(d, "model.bin"))
+            m = "model.bin"
+        if os.path.dirname(os.path.abspath(wav)) != os.path.abspath(d): shutil.copy2(wav, os.path.join(d, "probe.wav"))
+        else: os.replace(wav, os.path.join(d, "probe.wav"))
+        try: r = subprocess.run([cli, "-m", m, "-f", "probe.wav", "-l", "en", *args], capture_output=True, text=True, cwd=d,
                                 encoding="utf-8", errors="replace", timeout=900, env=dict(os.environ, **(env or {})))
         except (OSError, subprocess.SubprocessError) as e: return False, None, None, "", str(e)
     log = r.stdout + r.stderr
@@ -92,6 +100,7 @@ def mode_args(settings=None):
     """transcribe.py 用:按自检结果给出 (whisper-cli 路径或 None, 额外参数, 额外环境变量)。None 表示照常(用 find 找到的)"""
     st = load_settings() if settings is None else settings
     m = st.get("mode")
+    if m in ("cpu", "cpu-avx2") and st.get("v") != SETTINGS_V: m = None   # 0.8.11 前的自检在中文用户名下全都失败、一律记成 cpu,不作数:先试显卡,不行照常退回 CPU
     if m == "cpu": return os.path.join(whisper_win_dir("cpu"), "whisper-cli.exe"), ["--no-gpu"], {}
     if m == "cpu-avx2": return safe_cpu_cli() or os.path.join(whisper_win_dir("cpu"), "whisper-cli.exe"), ["--no-gpu"], {}
     args, env = GPU_MODES.get(m, ([], {}))
@@ -138,7 +147,9 @@ def calibrate(model, log=print):
             if ok: return _save({"mode": "cpu-avx2", "build": "cpu", "gpu": None, "tried": tried + ["cpu", "cpu-avx2"]})
         return _save({"mode": "cpu", "build": "cpu", "gpu": None, "tried": tried + ["cpu"]})
 
+SETTINGS_V = 2                                          # 2:自检改用纯英文相对路径(0.8.11)
 def _save(st):
+    st = {**st, "v": SETTINGS_V}
     os.makedirs(DATA, exist_ok=True)
     with open(SETTINGS, "w", encoding="utf-8") as f: json.dump(st, f, ensure_ascii=False, indent=2)
     return st
