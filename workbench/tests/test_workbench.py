@@ -1498,3 +1498,50 @@ def test_stop_running_task_kills_child_and_allows_retry(env, monkeypatch):
         assert c.post(f"/api/tasks/{tid3}/retry").json()["status"] == "queued" and not cancel.requested(tid3)
         tid4 = db.create(kind, src, vid)                                   # 排队中的直接删:不留标记
         assert c.delete(f"/api/tasks/{tid4}").status_code == 200 and not cancel.requested(tid4)
+
+
+def test_transcribe_failure_shows_the_error_line(env):
+    s = env["sources"]
+    tail = ("== whisper-cli 失败(退出码 3221225477),改用 CPU(--no-gpu)重试...\nload_backend: loaded CPU backend from C:\\Users\\a\\.local\\share\\"
+            "lecture-summary-toolkit\\whisper.cpp-b5130\\ggml-cpu-cascadelake.dll\n错误: whisper-cli 三次都失败(最后退出码 3221225477),放弃\n"
+            "load_backend: loaded CPU backend from C:\\x\\ggml-cpu-cascadelake.dll")
+    msg = s.failure_line(tail)
+    assert msg.startswith("错误: whisper-cli 三次都失败") and "日志" in msg
+    assert s.failure_line("").startswith("没有输出")
+
+
+def test_safe_cpu_copy_keeps_only_avx2_variant(tmp_path, monkeypatch):
+    """CPU 版自动挑中 AVX-512 变体崩溃(朋友 Windows 12-01)→ 副本只留 haswell(AVX2)一个 ggml-cpu dll"""
+    import importlib
+    tools = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "工具")
+    monkeypatch.syspath_prepend(tools)
+    deps = importlib.import_module("deps")
+    monkeypatch.setattr(deps, "DATA", str(tmp_path))
+    assert deps.safe_cpu_cli() is None                                  # CPU 版没装
+    src = deps.whisper_win_dir("cpu"); os.makedirs(src)
+    for f in ("whisper-cli.exe", "whisper.dll", "ggml.dll", "ggml-base.dll", "ggml-cpu-haswell.dll",
+              "ggml-cpu-cascadelake.dll", "ggml-cpu-icelake.dll", "ggml-cpu-x64.dll"):
+        open(os.path.join(src, f), "w").close()
+    cli = deps.safe_cpu_cli()
+    left = sorted(os.listdir(os.path.dirname(cli)))
+    assert cli.endswith("whisper-cli.exe") and left == ["ggml-base.dll", "ggml-cpu-haswell.dll", "ggml.dll", "whisper-cli.exe", "whisper.dll"]
+    assert deps.safe_cpu_cli() == cli                                   # 第二次直接复用
+    assert deps.mode_args({"mode": "cpu-avx2"}) == (cli, ["--no-gpu"], {})
+
+
+def test_long_audio_chunking_helpers(monkeypatch):
+    """长课分段转写(朋友 Windows 2 小时课整段转写中止 0xC0000409):切点落在静音中点、时间戳平移拼回、段尾不越过下一段"""
+    import importlib
+    tools = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "工具")
+    monkeypatch.syspath_prepend(tools)
+    tr = importlib.import_module("transcribe")
+    log = "[silencedetect @ 0x1] silence_start: 1790.2\n[silencedetect @ 0x1] silence_end: 1791.0 | silence_duration: 0.8\n" \
+          "[silencedetect @ 0x1] silence_start: 3650\n[silencedetect @ 0x1] silence_end: 3651 | silence_duration: 1"
+    sil = tr.silences(log)
+    assert sil == [(1790.2, 1791.0), (3650.0, 3651.0)]
+    assert tr.cut_points(7990, 1800, sil) == [0.0, 1790.6, 3650.5, 5450.5]   # 最后剩 740 秒(不到半段)并进第 4 段
+    assert tr.cut_points(1000, 1800, []) == [0.0]
+    merged = tr.merge_srt([(0, "1\n00:00:01,000 --> 00:00:02,500\n第一句\n\n2\n00:29:59,000 --> 00:30:02,000\n跨界\n"),
+                           (1800, "1\r\n00:00:00,500 --> 00:00:03,000\r\n第二段\r\n\r\n2\r\n00:00:04,000 --> 00:00:05,000\r\n\r\n")])
+    assert merged == ("1\n00:00:01,000 --> 00:00:02,500\n第一句\n\n2\n00:29:59,000 --> 00:30:00,000\n跨界\n\n"
+                      "3\n00:30:00,500 --> 00:30:03,000\n第二段\n\n")

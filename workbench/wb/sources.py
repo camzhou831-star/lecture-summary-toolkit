@@ -228,7 +228,16 @@ def transcribe(media, base, lang, log):
     code, tail = run([sys.executable, os.path.join(config.TOOLS, "transcribe.py"), media, lang], log, timeout=4 * 3600,
                      env={"OUT_BASE": base})
     if code or not os.path.exists(base + ".srt"):
-        raise SourceError("转写失败:" + tail[-300:])
+        raise SourceError("转写失败:" + failure_line(tail))
+
+
+def failure_line(tail):
+    """转写输出的最后几行 → 一句能看懂的原因。页面上只显示报错的第一行,直接截最后 300 字常常截到半个 dll 路径,
+    看不出原因;优先取带「错误 / error / failed」的最后一行,完整输出在「日志」里"""
+    lines = [l.strip() for l in (tail or "").splitlines() if l.strip()]
+    key = [l for l in lines if re.search(r"错误|失败|error|failed|exception", l, re.I)]
+    line = (key or lines or ["没有输出"])[-1]
+    return line[-240:] + "(完整输出见「日志」)"
 
 
 # ---------- 拿稿 ----------

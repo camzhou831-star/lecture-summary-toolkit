@@ -374,6 +374,7 @@ function drawDetail(t) {
   st.textContent = trServer(t.message);
   drawTip(t);
 
+  if (t.status === "failed" && tab === "summary" && !rendered.autoLog) { rendered.autoLog = true; setTab("log"); }   // 失败的任务没有总结,直接看日志找原因(只自动切一次)
   const pre = $("#d-log");
   const atBottom = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 20;
   if (pre.textContent !== t.log) { pre.textContent = t.log || ""; if (atBottom) pre.scrollTop = pre.scrollHeight; }

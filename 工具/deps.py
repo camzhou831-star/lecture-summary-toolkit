@@ -29,6 +29,25 @@ WHISPER_WIN = {"vulkan": {"file": os.path.join(VENDOR, f"whisper-vulkan-{WHISPER
 GPU_KINDS = ("cuda", "vulkan")                          # 都装了时优先顺序
 def whisper_win_dir(kind): return os.path.join(DATA, f"whisper.cpp-{WHISPER_TAG}" + ("" if kind == "cpu" else "-" + kind))
 
+SAFE_CPU_VARIANT = "ggml-cpu-haswell.dll"               # AVX2:近十年的 x64 CPU 都有
+def safe_cpu_cli():
+    """CPU 版的「保守」副本:官方包带 9 个 ggml-cpu-*.dll,whisper 启动时按 CPU 指令集自动挑最高的(AVX-512 的
+    cascadelake / icelake 等)。有的电脑挑中 AVX-512 变体后一跑就崩(退出码 3221225477 = 0xC0000005 访问冲突,
+    12-01 朋友 Windows 实测),副本里只留 AVX2 一个变体,强制用它。返回 whisper-cli.exe 路径;CPU 版没装返回 None"""
+    src = whisper_win_dir("cpu")
+    if not os.path.isfile(os.path.join(src, "whisper-cli.exe")) or not os.path.isfile(os.path.join(src, SAFE_CPU_VARIANT)): return None
+    dst = whisper_win_dir("cpu-avx2")
+    cli = os.path.join(dst, "whisper-cli.exe")
+    if os.path.isfile(cli): return cli
+    tmp = dst + ".tmp"
+    shutil.rmtree(tmp, ignore_errors=True)
+    os.makedirs(tmp)
+    for f in os.listdir(src):
+        if re.fullmatch(r"ggml-cpu-.+\.dll", f, re.I) and f.lower() != SAFE_CPU_VARIANT: continue
+        if os.path.isfile(os.path.join(src, f)): shutil.copy2(os.path.join(src, f), os.path.join(tmp, f))
+    os.replace(tmp, dst)
+    return cli
+
 def gpus():
     """Windows:显卡名称(WMI);拿不到返回 []。远程桌面 / 基本显示适配器这类虚拟设备不算"""
     try: r = subprocess.run(["powershell", "-NoProfile", "-Command", "(Get-CimInstance Win32_VideoController).Name"],
@@ -74,6 +93,7 @@ def mode_args(settings=None):
     st = load_settings() if settings is None else settings
     m = st.get("mode")
     if m == "cpu": return os.path.join(whisper_win_dir("cpu"), "whisper-cli.exe"), ["--no-gpu"], {}
+    if m == "cpu-avx2": return safe_cpu_cli() or os.path.join(whisper_win_dir("cpu"), "whisper-cli.exe"), ["--no-gpu"], {}
     args, env = GPU_MODES.get(m, ([], {}))
     return None, list(args), dict(env)
 
@@ -112,6 +132,10 @@ def calibrate(model, log=print):
         cpu_cli = os.path.join(whisper_win_dir("cpu"), "whisper-cli.exe")
         ok, _, _, text, tail = probe_whisper(cpu_cli, model, wav, ["--no-gpu", *prompt])
         log(f"   {'✅' if ok and check_text(text, reference) else '❌'} cpu: " + (text[:70] if ok else tail))
+        if not ok and (safe := safe_cpu_cli()):          # 自动挑的 CPU 变体崩了:换只带 AVX2 的副本
+            ok, _, _, text, tail = probe_whisper(safe, model, wav, ["--no-gpu", *prompt])
+            log(f"   {'✅' if ok and check_text(text, reference) else '❌'} cpu-avx2: " + (text[:70] if ok else tail))
+            if ok: return _save({"mode": "cpu-avx2", "build": "cpu", "gpu": None, "tried": tried + ["cpu", "cpu-avx2"]})
         return _save({"mode": "cpu", "build": "cpu", "gpu": None, "tried": tried + ["cpu"]})
 
 def _save(st):
