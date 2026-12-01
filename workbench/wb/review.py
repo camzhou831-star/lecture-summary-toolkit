@@ -354,3 +354,104 @@ FIX_BD = {
 Issues:
 """,
 }
+
+
+# ---------- 修正只回改动:不再整篇重写(整篇重写的输出量和第一次写总结一样大,是审核环节最费额度的一步) ----------
+FIX_EDIT = {
+    "zh": """审核员对照资料提出了下面这些问题(程序已经核对过,每条的依据原文确实出现在讲义稿或课件里)。逐条处理:
+- 先回讲义稿 / 课件核实。属实就改;不属实就不改。
+- 来源是"常识"或"推导"的:不要悄悄换掉讲师原话。写成"讲师说 X;按 …… 应为 Y",如果课件里也没有佐证,再加"(未在课件中核实)"。
+- 核实不了、又不能确定对错的:在原处加"(待核实:……)",不要删掉也不要编。
+- 审核员也会错:意见要求把已经写对的内容改回讲师口误,或者和课件、代码、推导矛盾的,不采纳。
+- 时间戳只能照抄讲义稿里的 [MM:SS] 标签;不要动别的内容和格式。
+**不要重新输出整篇总结**,只输出一个 ```edits 代码块,每处改动一项:old 是总结里要换掉的那一段,从总结里**一字不差**复制(一整行或一句,够长到在总结里只出现一次);new 是换成的内容。要补一行,就把它和前一行一起作为 new。
+```edits
+[{"n": 1, "old": "总结里原来的一句(一字不差)", "new": "改好的这一句"}]
+```
+然后另起一行,用一个 ```declined 代码块列出不采纳的问题编号和理由(都采纳就写 []):
+```declined
+[{"n": 2, "why": "课件 p13 图例是 0.01,讲师口误"}]
+```
+
+问题清单:
+""",
+    "en": """The reviewer raised the issues below against the materials (the program has checked that each piece of evidence really appears in the transcript or slides). For each one:
+- Check it against the transcript / slides first. Fix it if it holds; leave it if it does not.
+- If the source is "general knowledge" or "derivation": do not silently replace what the lecturer said. Write "the lecturer said X; by … it should be Y", and add "(not confirmed in the slides)" when the slides do not back it up.
+- If you cannot confirm either way, add "(to check: …)" in place; do not delete and do not invent.
+- The reviewer can be wrong too: decline an issue that asks to revert a correct statement to the lecturer's slip, or that contradicts the slides, code or derivation.
+- Timestamps may only be copied from the [MM:SS] labels in the transcript; do not touch anything else or the format.
+**Do not output the whole summary again.** Output only one ```edits code block, one item per change: "old" is the passage to replace, copied **verbatim** from the summary (a whole line or sentence, long enough to occur only once); "new" is what replaces it. To add a line, give it together with the line before it as "new".
+```edits
+[{"n": 1, "old": "the sentence as it is in the summary (verbatim)", "new": "the corrected sentence"}]
+```
+Then, on a new line, a ```declined code block listing the issue numbers you declined and why ([] if none):
+```declined
+[{"n": 2, "why": "slide p13 legend says 0.01; the lecturer misspoke"}]
+```
+
+Issues:
+""",
+}
+
+
+def edit_prompt(issues, lang):
+    """和 fix_prompt 一样列问题,只是要求回改动清单(FIX_EDIT)"""
+    return FIX_EDIT[lang] + fix_prompt(issues, lang)[len(FIX[lang]):]
+
+
+def parse_edits(text):
+    """写作方回的 ```edits 代码块 → [{"n", "old", "new"}];没有或解析不了返回 None"""
+    m = re.search(r"```edits\s*\n(.*?)\n```", text, re.S)
+    if not m:
+        return None
+    try:
+        rows = json.loads(m.group(1))
+    except ValueError:
+        return None
+    if not isinstance(rows, list):
+        return None
+    out = []
+    for r in rows:
+        if isinstance(r, dict) and isinstance(r.get("old"), str) and isinstance(r.get("new"), str) and r["old"].strip():
+            out.append({"n": r.get("n"), "old": r["old"], "new": r["new"]})
+    return out
+
+
+def _locate(md, old):
+    """old 在总结里的位置 (起, 止);先找原样,再忽略空白差异找;找不到或不止一处返回 None"""
+    if md.count(old) == 1:
+        i = md.index(old)
+        return i, i + len(old)
+    core = old.strip()
+    if core and md.count(core) == 1:
+        i = md.index(core)
+        return i, i + len(core)
+    parts = [re.escape(p) for p in core.split()]
+    if not parts:
+        return None
+    hits = list(re.finditer(r"\s+".join(parts), md))
+    return (hits[0].start(), hits[0].end()) if len(hits) == 1 else None
+
+
+def apply_edits(md, edits):
+    """把改动换进总结。返回 (新总结, 换上了的改动, 没找到原句的改动)"""
+    done, missed = [], []
+    for e in edits:
+        pos = _locate(md, e["old"])
+        if pos is None:
+            missed.append(e)
+            continue
+        new = e["new"] if md[pos[0]:pos[1]] == e["old"] else e["new"].strip()     # 只匹配上去掉首尾空白的部分时,替换内容也去掉首尾空白
+        md = md[:pos[0]] + new + md[pos[1]:]
+        done.append(e)
+    return md, done, missed
+
+
+def missed_prompt(missed, lang):
+    """改动的原句在总结里找不到(没照抄对或不止一处):请它重新复制"""
+    rows = json.dumps([{"n": e.get("n"), "old": e["old"], "new": e["new"]} for e in missed], ensure_ascii=False, indent=1)
+    if lang == "en":
+        return ("These edits could not be applied: their \"old\" text is not in the summary verbatim, or occurs more than once. "
+                "Copy \"old\" again exactly from the summary (a whole line is safest) and output only one ```edits code block with these items:\n" + rows)
+    return "下面这几处改动没法换上:old 在总结里找不到一字不差的原文,或者出现了不止一处。请从总结里重新一字不差地复制 old(整行复制最稳),只输出一个 ```edits 代码块,只含这几项:\n" + rows

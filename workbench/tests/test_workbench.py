@@ -832,7 +832,7 @@ def test_harness_provider(env, monkeypatch, tmp_path):
     def thinking_then_crash(cmd, stdin_text, timeout, cwd, check=True):    # 出错退出:不再把思考过程的尾巴当报错
         return '{"type":"thinking","text":"rer said. Could omit to avoid dubious."}\n{"type":"final","reason":{"kind":"error","error":{"code":"ACCOUNT_QUOTA_EXCEEDED","message":"quota"}},"text":""}\n'
     monkeypatch.setattr(llm, "_run", thinking_then_crash)
-    with pytest.raises(llm.LLMError, match="额度用完") as ei:
+    with pytest.raises(llm.LLMError, match="余额不足") as ei:
         llm.chat([{"role": "user", "content": "U"}], provider="harness")
     assert "dubious" not in str(ei.value)
 
@@ -1119,7 +1119,7 @@ def test_harness_retries_when_connection_drops(env, monkeypatch):
     calls.clear()
     quota = '{"type":"final","reason":{"kind":"error","error":{"code":"ACCOUNT_QUOTA_EXCEEDED","message":"q"}},"text":""}\n'
     monkeypatch.setattr(llm, "_run", lambda *a, **k: (calls.append(1), quota)[1])
-    with pytest.raises(llm.LLMError, match="额度用完"):
+    with pytest.raises(llm.LLMError, match="余额不足"):
         llm.chat([{"role": "user", "content": "U"}], provider="harness")
     assert len(calls) == 1
 
@@ -1379,3 +1379,66 @@ def test_dialect_needs_key_and_routes_to_cloud(env, monkeypatch, tmp_path):
     sources.transcribe("x.mp4", str(tmp_path / "b"), "dialect", lambda s: None)
     assert got["media"] == "x.mp4"
     assert "paraformer" in sources.asr_how("dialect") and "whisper" in sources.asr_how("zh")
+
+
+def test_review_edits_parse_and_apply():
+    from wb import review
+    md = "# 标题\n\n## 核心要点\n- 间距是 33.3 [01:20]\n- 学习率 0.1 [02:00]\n"
+    resp = ('```edits\n[{"n": 1, "old": "- 间距是 33.3 [01:20]", "new": "- 间距是 40 [01:20]"},'
+            ' {"n": 2, "old": "学习率  0.1", "new": "学习率 0.01(讲师口误)"}, {"n": 3, "old": "不存在的句子", "new": "x"}]\n```\n'
+            '```declined\n[{"n": 4, "why": "讲师原话"}]\n```')
+    edits = review.parse_edits(resp)
+    assert [e["n"] for e in edits] == [1, 2, 3]
+    new, done, missed = review.apply_edits(md, edits)
+    assert "间距是 40 [01:20]" in new and "学习率 0.01(讲师口误) [02:00]" in new
+    assert len(done) == 2 and [e["n"] for e in missed] == [3]
+    issues = [{"where": str(k), "problem": "p"} for k in range(4)]
+    assert [i["declined"] for i in review.split_declined(resp, issues)[1]] == ["讲师原话"]
+    assert review.parse_edits("# 整篇总结\n没有改动块") is None
+    # 出现不止一处的原句不替换
+    assert review.apply_edits("a\na\n", [{"n": 1, "old": "a", "new": "b"}])[2]
+    p = review.edit_prompt([{"severity": "严重", "type": "技术错误", "where": "要点 1", "quote": "q", "problem": "p",
+                             "source": "讲义稿", "evidence": "e", "fix": "f"}], "zh")
+    assert "```edits" in p and "位置:要点 1" in p and "不要重新输出整篇总结" in p
+    assert "```edits" in review.missed_prompt([{"n": 1, "old": "o", "new": "n"}], "en")
+
+
+def test_review_fix_only_sends_edits(env, monkeypatch):
+    """课程总结的修正只回改动清单,程序换进总结;原句抄错时让它重抄一次,还找不到就列成没处理"""
+    db, p, llm = env["db"], env["pipeline"], env["llm"]
+    issue = {"severity": "严重", "type": "技术错误", "where": "核心要点 1", "quote": "学习率决定步长", "problem": "说法不完整",
+             "evidence": "Sentence number 4 about gradient descent", "source": "讲义稿 [01:00]", "fix": "补上"}
+    asks = []
+
+    def fake_chat(messages, on_progress=None, **k):
+        sysm, last = messages[0]["content"], messages[-1]["content"]
+        ok = {"model": "fake", "usage": None, "finish_reason": "stop"}
+        if "专名校对员" in sysm:
+            return '{"fixes": [], "unsure": []}', ok
+        if "你是复核员" in sysm:
+            return '[{"n": 1, "verdict": "成立", "why": "x"}, {"n": 2, "verdict": "成立", "why": "x"}]', ok
+        if "课程总结的审核员" in sysm:
+            asks.append(messages[1]["content"])
+            body = {"verdict": "有问题", "issues": [issue, dict(issue, where="核心要点 2", problem="另一处")]} if len(asks) == 1 else {"verdict": "通过", "issues": []}
+            return json.dumps(body, ensure_ascii=False), ok
+        if "不要重新输出整篇总结" in last:
+            return ('```edits\n[{"n": 1, "old": "学习率决定步长", "new": "学习率决定每一步走多远(步长)"},'
+                    ' {"n": 2, "old": "抄错的原句", "new": "x"}]\n```\n```declined\n[]\n```'), ok
+        if "没法换上" in last:
+            return '```edits\n[{"n": 2, "old": "还是抄错", "new": "x"}]\n```', ok
+        return GOOD, ok
+    monkeypatch.setattr(llm, "chat", fake_chat)
+    kind, vid, src = env["sources"].parse_source(env["srt"])
+    tid = db.create(kind, src, vid)
+    p.run_task(tid)
+    t = db.get(tid)
+    md = open(p.summary_path(t), encoding="utf-8").read()
+    rv = t["meta"]["review"]
+    assert "学习率决定每一步走多远(步长)" in md and "```edits" not in md
+    assert rv["fixed"] == 1 and rv["remaining"] == 1 and "另一处" in rv["report"], rv["report"]
+    assert "换上 1 处改动,1 处没找到原句" in t["log"]
+
+
+def test_harness_balance_error_is_readable(env):
+    msg = env["llm"].harness_error("ACCOUNT_QUOTA", "Insufficient Balance (request_id: x)")
+    assert msg.startswith("DeepSeek 账号余额不足") and "Insufficient Balance" in msg

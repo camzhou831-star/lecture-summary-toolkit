@@ -17,7 +17,7 @@ import headings as H  # noqa: E402  录播课工具的小节标题约定
 
 STAGES = {"fetch": "拿文字稿", "prepare": "整理讲义稿", "summarize": "写总结", "check": "核对时间戳", "names": "核对专名",
           "review": "审核内容"}
-REVIEW_ROUNDS = 3          # 审核最多几轮(每轮:审核 → 核对依据 → 修正 → 重新核对格式)
+REVIEW_ROUNDS = 2          # 审核最多几轮(3 轮时最坏一节课审核要花十来块,第 3 轮很少再挑出新问题)(每轮:审核 → 核对依据 → 修正 → 重新核对格式)
 
 
 def task_root(task_id):
@@ -472,6 +472,8 @@ def run_task(task_id):
             qmax = config.quick_review_minutes()
             quick = bool(qmax) and mins <= qmax       # 短内容:快速审核
             maxr = 1 if quick else REVIEW_ROUNDS
+            if who == "harness" and not quick:      # Harness 用的是用户自己的 DeepSeek 额度:每轮都先用快模型审,复核才用推理模型
+                log("== DeepSeek Harness:每轮先用快模型审,挑出严重问题才用推理模型复核(省额度)")
             if quick:
                 log(f"== 内容约 {mins:.0f} 分钟(≤ {qmax:g} 分钟),用快速审核:快模型审一轮,挑出严重问题才用推理模型复核")
 
@@ -480,8 +482,9 @@ def run_task(task_id):
                 strong=False(快速审核的第一遍):DeepSeek 接口和 Harness 用写总结同一个快模型"""
                 if prov == "api":
                     return {"model": rmodel, "max_tokens": 20000} if rmodel and strong else {}
-                if prov == "harness":       # 审核 / 复核用推理更强的模型;快速审核让它少想一会儿(low 档实测快约 6 倍,判定和默认一致)
-                    return {"model": llm.HARNESS_REVIEW_MODEL + (":low" if quick else "")} if strong else {}
+                if prov == "harness":       # 审核 / 复核用推理更强的模型,一律 low 档:默认档一次审核光思考就输出 3 万多 token,是最费额度的一步;
+                    return {"model": (llm.HARNESS_REVIEW_MODEL if strong else llm.HARNESS_MODEL) + ":low"}     # low 档实测快约 6 倍,判定和默认一致;
+                                        # 不 strong(每轮的第一遍审核)用快模型 flash 的 low 档:默认档审一节长课光思考就输出 6 万多 token
                 if prov == "claude" and fdir:
                     return {"images_dir": fdir}
                 if prov == "codex" and fdir:
@@ -489,26 +492,57 @@ def run_task(task_id):
                 return {}
             mats = user_prompt(task, meta, transcript, slides)
             corpus = transcript + "\n" + slides + ("\n" + open(srt, encoding="utf-8", errors="replace").read() if srt else "")
-            rounds, remaining, passed, settled, marked, fixed = [], [], False, [], [], []
+            rounds, remaining, passed, settled, marked, fixed, unfixed = [], [], False, [], [], [], []
 
-            def ask(msgs, **kw):
+            def chat(msgs, what, **kw):
+                """调一次模型,把这次的用量记进日志(用户反馈额度用得快时,看日志就知道花在哪一步)"""
+                text, info = llm.chat(msgs, **kw)
+                u = info.get("usage") or {}
+                i, o = u.get("input_tokens", u.get("prompt_tokens")), u.get("output_tokens", u.get("completion_tokens"))
+                if i is not None or o is not None:
+                    log(f"   · {what}:{info.get('model')} 输入 {i} / 输出 {o} tokens")
+                return text
+
+            def ask(msgs, what, **kw):
                 """推理模型偶尔把输出额度全用在思考上、正文为空:换大一点的额度再试一次"""
                 try:
-                    return llm.chat(msgs, **kw)[0]
+                    return chat(msgs, what, **kw)
                 except llm.LLMError as e:
                     if "没有返回内容" not in str(e):
                         raise
                     log("⚠️ 模型这次没给出正文(多半是思考用完了额度),再试一次")
-                    return llm.chat(msgs, **dict(kw, max_tokens=max(kw.get("max_tokens", 8000) * 2, 16000)))[0]
+                    return chat(msgs, what, **dict(kw, max_tokens=max(kw.get("max_tokens", 8000) * 2, 16000)))
 
             def apply(items, label):
                 """交写作方改;返回 (是否改成, 不采纳的)"""
-                nonlocal ok, report, summary
+                nonlocal ok, report, summary, unfixed
                 md = open(out, encoding="utf-8").read()
                 prev = summary if rv_kind == "breakdown" else md      # 对标拆稿要连 segments 代码块一起改,给模型它上次的原始回答
-                convo = messages + [{"role": "assistant", "content": prev}, {"role": "user", "content": review.fix_prompt(items, lang, rv_kind)}]
+                edit = rv_kind != "breakdown"       # 课程总结:只回改动的句子,程序替换(整篇重写太费额度);对标拆稿分段要整体重出
+                convo = messages + [{"role": "assistant", "content": prev},
+                                    {"role": "user", "content": review.edit_prompt(items, lang) if edit else review.fix_prompt(items, lang, rv_kind)}]
                 try:
-                    new, no = review.split_declined(llm.chat(convo, **wkw)[0], items)
+                    resp = chat(convo, label, **wkw)
+                    edits = review.parse_edits(resp) if edit else None
+                    if edits is None:       # 对标拆稿,或模型没按要求、还是整篇输出了:照旧当完整结果用
+                        new, no = review.split_declined(resp, items)
+                        if edit and not new.lstrip().startswith("#"):
+                            raise llm.LLMError("修正的回答里既没有改动清单,也不是完整总结")
+                    else:
+                        no = review.split_declined(resp, items)[1]
+                        new, done, missed = review.apply_edits(md, edits)
+                        if missed:      # 原句没照抄对:让它从总结里重新复制一次
+                            again = convo + [{"role": "assistant", "content": resp}, {"role": "user", "content": review.missed_prompt(missed, lang)}]
+                            more = review.parse_edits(chat(again, label + "(重抄原句)", **wkw)) or []
+                            new, done2, missed = review.apply_edits(new, more)
+                            done += done2
+                        if missed:
+                            log("⚠️ 这几处改动在总结里找不到原句,没改上:\n" + "\n".join(f"  · {e['old'][:80]}" for e in missed))
+                        hit = {str(e.get("n")) for e in done}
+                        nos = {id(i) for i in no}
+                        unfixed += [i for k, i in enumerate(items, 1)
+                                    if id(i) not in nos and str(k) not in hit and any(str(e.get("n")) == str(k) for e in missed)]
+                        log(f"== {label}:换上 {len(done)} 处改动" + (f",{len(missed)} 处没找到原句" if missed else ""))
                     ok2, report2, newraw = settle(strip_fence(new), convo, "修正后核对没过")
                 except llm.LLMError as e:
                     log(f"⚠️ {label}没做成: {e}")
@@ -527,8 +561,8 @@ def run_task(task_id):
                 md = open(out, encoding="utf-8").read()
                 db.update(task_id, message=f"审核内容第 {n} 轮({who})…")
                 try:
-                    text = ask(review.messages(mats, md, lang, settled, see=fdir if who == "claude" else None, kind=rv_kind),
-                               **{"max_tokens": 6000, "temperature": 0, "provider": who, **rkw(who, md, strong=not quick)})
+                    text = ask(review.messages(mats, md, lang, settled, see=fdir if who == "claude" else None, kind=rv_kind), f"第{n}轮审核",
+                               **{"max_tokens": 6000, "temperature": 0, "provider": who, **rkw(who, md, strong=not (quick or who == "harness"))})
                     issues = review.parse(text)
                 except (llm.LLMError, review.ReviewError) as e:
                     log(f"⚠️ 第 {n} 轮审核没做成: {e}")
@@ -543,7 +577,7 @@ def run_task(task_id):
                     def judge(pt):
                         prov, temp = pt
                         try:
-                            return review.parse_votes(ask(review.judge_messages(mats, md, bad, lang, see=fdir if prov == "claude" else None),
+                            return review.parse_votes(ask(review.judge_messages(mats, md, bad, lang, see=fdir if prov == "claude" else None), f"第{n}轮复核",
                                                           **{"max_tokens": 3000, "temperature": temp, "provider": prov, **rkw(prov, md)}), len(bad))
                         except llm.LLMError as e:
                             log(f"⚠️ 复核没做成({prov}): {e}")
@@ -573,7 +607,7 @@ def run_task(task_id):
                     log("== 写作方核实后不采纳:\n" + "\n".join(f"  · {i['where']}:{i['problem'][:80]} —— {i['declined']}" for i in no))
                     rounds[-1]["declined"] = [{"where": i["where"], "problem": i["problem"], "why": i["declined"]} for i in no]
                     settled += [dict(i, declined="写作方核实后不采纳:" + i["declined"]) for i in no]
-                ids = {id(i) for i in no}
+                ids = {id(i) for i in no} | {id(i) for i in unfixed}      # 不采纳的、改动没换上的,都不算改了
                 marked += [i for i in mark if id(i) not in ids]
                 fixed += [i for i in todo if id(i) not in ids]
                 settled += [dict(i, declined="已在原处标了待核实") for i in mark if id(i) not in ids]
@@ -586,8 +620,9 @@ def run_task(task_id):
                 left = [dict(i, action="标待核实") for i in remaining]
                 done_ok, _ = apply(left, "标待核实")
                 if done_ok:
-                    marked += left
+                    marked += [i for i in left if all(i is not u for u in unfixed)]
                     remaining = []
+            remaining += [i for i in unfixed if all(i is not r for r in remaining)]     # 改动没找到原句、没换上的,如实列出来
             n_done = sum(1 for r in rounds if "error" not in r)
             text = "\n\n".join(r.get("report") or f"第 {r['n']} 轮审核没做成:{r.get('error')}" for r in rounds)
             if fixed:

@@ -299,8 +299,8 @@ def harness_error(code, message):
     raw = f"{code}: {message}".strip(": ")[:300]
     if "ACCOUNT_SIGN_IN_REQUIRED" in raw or "ACCOUNT_TOKEN_INVALID" in raw:
         return "DeepSeek Harness 的账号登录过期了:打开 Harness 重新登录一次,再点「重跑」(" + raw + ")"
-    if "QUOTA_EXCEEDED" in raw:
-        return "DeepSeek 账号的额度用完了:到 DeepSeek 开放平台看一下余额或用量,充值后点「重跑」(" + raw + ")"
+    if "QUOTA_EXCEEDED" in raw or "ACCOUNT_QUOTA" in raw or "Insufficient Balance" in raw:
+        return "DeepSeek 账号余额不足:到 DeepSeek 开放平台(platform.deepseek.com)充值后点「重跑」;晚上和周末是半价时段,长课放那时跑更省(" + raw + ")"
     if "did not activate" in raw or "MISSING_CREDENTIAL" in raw:
         return ("DeepSeek Harness 的账号登录方式用不了了(可能是 Harness 升级后改了):先在「设置」里改用 API Key,"
                 "并把这条报错发给工作台作者: " + raw)
