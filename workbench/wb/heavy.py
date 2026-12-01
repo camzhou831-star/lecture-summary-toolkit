@@ -6,7 +6,7 @@
 import threading
 from contextlib import contextmanager
 
-from . import db
+from . import cancel, db
 
 _lock = threading.Lock()
 
@@ -15,7 +15,8 @@ _lock = threading.Lock()
 def turn(task_id):
     if not _lock.acquire(blocking=False):
         db.update(task_id, message="等前一个任务转写完…")
-        _lock.acquire()
+        while not _lock.acquire(timeout=1):     # 排着队时被停止:不用等前一个转写完
+            cancel.check()
     try:
         yield
     finally:

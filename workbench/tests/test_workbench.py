@@ -1442,3 +1442,59 @@ def test_review_fix_only_sends_edits(env, monkeypatch):
 def test_harness_balance_error_is_readable(env):
     msg = env["llm"].harness_error("ACCOUNT_QUOTA", "Insufficient Balance (request_id: x)")
     assert msg.startswith("DeepSeek 账号余额不足") and "Insufficient Balance" in msg
+
+
+def test_stop_running_task_kills_child_and_allows_retry(env, monkeypatch):
+    """选错文件时中途停止:正在跑的外部命令立刻结束,任务标成已停止;线程退出后能重跑;跑着的也能直接删"""
+    import subprocess, sys, threading, time
+    from fastapi.testclient import TestClient
+    from wb import cancel, worker
+    db, p, llm = env["db"], env["pipeline"], env["llm"]
+    cancel.install()
+    started = threading.Event()
+    procs = []
+
+    def slow_chat(messages, on_progress=None, **k):
+        pr = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+        procs.append(pr)
+        started.set()
+        if pr.wait() != 0:
+            raise llm.LLMError("命令出错")
+        return GOOD, {"model": "fake", "usage": None, "finish_reason": "stop"}
+    monkeypatch.setattr(llm, "chat", slow_chat)
+    kind, vid, src = env["sources"].parse_source(env["srt"])
+
+    def launch():
+        tid = db.create(kind, src, vid)
+        db.update(tid, status="running")
+        with worker._rlock:
+            worker._running.add(tid)
+        th = threading.Thread(target=worker._run, args=(tid,), daemon=True)
+        th.start()
+        assert started.wait(30)
+        return tid, th
+
+    with TestClient(env["server"].app) as c:
+        tid, th = launch()
+        t0 = time.time()
+        r = c.post(f"/api/tasks/{tid}/stop")
+        assert r.status_code == 200 and r.json()["status"] == "failed" and r.json()["message"].startswith("已停止")
+        th.join(15)
+        assert not th.is_alive() and time.time() - t0 < 15 and procs[0].poll() is not None
+        t = db.get(tid)
+        assert t["status"] == "failed" and t["message"].startswith("已停止") and "已手动停止" in t["log"]
+        assert c.post(f"/api/tasks/{tid}/stop").status_code == 409
+        assert c.post(f"/api/tasks/{tid}/retry").json()["status"] == "queued" and not cancel.requested(tid)
+
+        started.clear()
+        tid2, th2 = launch()
+        assert c.delete(f"/api/tasks/{tid2}").status_code == 200       # 跑着的直接删:先停再删
+        th2.join(15)
+        assert not th2.is_alive() and db.get(tid2) is None and not os.path.exists(p.task_root(tid2))
+        assert not cancel.requested(tid2)
+
+        tid3 = db.create(kind, src, vid)                                   # 排队中的停止,再重跑
+        assert c.post(f"/api/tasks/{tid3}/stop").json()["status"] == "failed"
+        assert c.post(f"/api/tasks/{tid3}/retry").json()["status"] == "queued" and not cancel.requested(tid3)
+        tid4 = db.create(kind, src, vid)                                   # 排队中的直接删:不留标记
+        assert c.delete(f"/api/tasks/{tid4}").status_code == 200 and not cancel.requested(tid4)

@@ -45,7 +45,7 @@ const I18N = {
     set_login_note: "学校的 Panopto / Echo360 / Kaltura、Coursera、Udemy 这类要登录的视频:选一个你已经登录过的浏览器,下载时借用它的登录状态。只在本机用,不上传;不需要就保持「不用」。",
     set_palette: "配色", set_palette_note: "低饱和的绿、紫、蓝绿看着更放松。深浅色跟随系统,也可以点顶栏的月亮手动切。",
     set_tools: "本机程序", set_data: "数据",
-    d_open: "原视频", d_open_t: "在原站打开", d_copy: "复制", d_copy_t: "复制 Markdown", d_dl: "导出", d_dl_t: "导出 PDF / Word / Markdown", d_retry: "重跑", d_del_t: "删除",
+    d_open: "原视频", d_open_t: "在原站打开", d_copy: "复制", d_copy_t: "复制 Markdown", d_dl: "导出", d_dl_t: "导出 PDF / Word / Markdown", d_retry: "重跑", d_del_t: "删除", d_stop: "停止", d_stop_t: "停止这个任务(选错文件或用途时用)",
     tab_sum: "总结", tab_tr: "文字稿", tab_log: "日志", player_empty: "点任意时间戳,在这里播放", chapters: "章节", chapters_hint: "点一下跳到这一段",
     st_fetch: "拿文字稿", st_prepare: "整理讲义稿", st_summarize: "写总结", st_check: "核对时间戳", st_names: "核对专名", st_review: "审核内容", review_pass: "审核通过({n} 轮,{who} {how})", review_cross: "交叉审核", review_self: "独立审核", review_left: "审核还有 {n} 条问题没解决,请对照清单自己核对", review_marked: "审核 {n} 轮:改正 {f} 处,{m} 处拿不准已在原处标「待核实」", review_none: "审核没做成(见日志),内容没经过审核", names_fixed: "校正了 {n} 处听错的人名 / 专名", names_unsure: "{n} 处专名待核实", names_ok: "专名核对:没发现听错的人名",
     kind_youtube: "YouTube", kind_bilibili: "B 站", kind_local: "本地文件", kind_web: "网页", kind_slides: "只有课件", kind_compare: "横向对比", cmp: "对比 / 汇总", cmp_title: "对比 / 汇总(拉片流程第 4、6 节)", cmp_hint: "勾几条已完成的对标拆稿:导出汇总表(Excel 能打开),或者写横向对比和五行编辑决策(选 2 到 5 条,出片第 2 步一般选 3 条同题材)。", cmp_csv: "导出汇总表", cmp_go: "写横向对比", cmp_need: "横向对比要选 2 到 5 条", cmp_need1: "至少选 1 条",
@@ -84,6 +84,7 @@ const I18N = {
     transcript_empty: "文字稿是空的", no_media: "这个任务没有本地视频(只有字幕)",
     web_player: "这个网站不能嵌在页面里播放", web_open: "在原网站打开 {t} ↗", web_note: "Twitch、Vimeo 会直接跳到这个时间;其它网站可能要手动拖到 {t}",
     copied: "已复制 Markdown", copy_fail: "复制失败", requeued: "已重新排队", del_confirm: "删除这个任务和它的文字稿、总结?", deleted: "已删除",
+    stop_confirm: "停止这个任务?已经拿到的文字稿会留着,之后点「重跑」还能接着用。", stopped: "已停止", del_busy_confirm: "这个任务还在跑。停止并删除它?",
     ob_title: "开始前检查", ob_sub: "第一次用要先装好几样东西。缺哪样,复制旁边的命令到「终端」运行,装完点「重新检查」。",
     ob_brew: "Homebrew(装软件用)", ob_brew_d: "Mac 上装下面这些工具要用它。打开「终端」(启动台搜索 Terminal),粘贴这一行回车,按提示输入开机密码。",
     ob_dl: "下载工具 yt-dlp", ob_dl_d: "从 YouTube、B 站、Twitch 等网站拿字幕和音频。",
@@ -158,7 +159,7 @@ const I18N = {
     set_login_note: "For videos behind a login (Panopto / Echo360 / Kaltura at your university, Coursera, Udemy): choose a browser you are signed in with and downloads will borrow its login. Stays on this computer. Leave it on \"Off\" if you don't need it.",
     set_palette: "Colours", set_palette_note: "Low-saturation greens, purples and teals feel calmer. Light/dark follows your system; use the moon button in the top bar to switch.",
     set_tools: "Local tools", set_data: "Data",
-    d_open: "Source", d_open_t: "Open on the original site", d_copy: "Copy", d_copy_t: "Copy Markdown", d_dl: "Export", d_dl_t: "Export PDF / Word / Markdown", d_retry: "Re-run", d_del_t: "Delete",
+    d_open: "Source", d_open_t: "Open on the original site", d_copy: "Copy", d_copy_t: "Copy Markdown", d_dl: "Export", d_dl_t: "Export PDF / Word / Markdown", d_retry: "Re-run", d_del_t: "Delete", d_stop: "Stop", d_stop_t: "Stop this task (picked the wrong file or use)",
     tab_sum: "Summary", tab_tr: "Transcript", tab_log: "Log", player_empty: "Click any timestamp to play from there", chapters: "Chapters", chapters_hint: "Click to jump",
     st_fetch: "Get transcript", st_prepare: "Prepare", st_summarize: "Write summary", st_check: "Check timestamps", st_names: "Check names", st_review: "Review", review_pass: "Review passed ({n} round(s), {who}, {how})", review_cross: "cross-checked", review_self: "independent pass", review_left: "{n} review issue(s) left unresolved; check them against the list", review_marked: "Review ({n} round(s)): {f} fixed, {m} uncertain point(s) marked \"to check\" in place", review_none: "The review did not run (see Log); content is unreviewed", names_fixed: "Fixed {n} misheard name(s)", names_unsure: "{n} name(s) to double-check", names_ok: "Name check: no misheard names found",
     kind_youtube: "YouTube", kind_bilibili: "Bilibili", kind_local: "Local file", kind_web: "Web", kind_slides: "Slides only", kind_compare: "Comparison", cmp: "Compare / table", cmp_title: "Compare / summary table", cmp_hint: "Tick finished script breakdowns: export a summary table (opens in Excel), or write a side-by-side comparison with five editing decisions (pick 2 to 5; usually 3 on the same topic).", cmp_csv: "Export table", cmp_go: "Write comparison", cmp_need: "Pick 2 to 5 breakdowns to compare", cmp_need1: "Pick at least one",
@@ -197,6 +198,7 @@ const I18N = {
     transcript_empty: "The transcript is empty", no_media: "This task has no local video (subtitles only)",
     web_player: "This site can't be embedded here", web_open: "Open at {t} on the original site ↗", web_note: "Twitch and Vimeo jump straight to this time; on other sites you may need to seek to {t} yourself",
     copied: "Markdown copied", copy_fail: "Copy failed", requeued: "Queued again", del_confirm: "Delete this task with its transcript and summary?", deleted: "Deleted",
+    stop_confirm: "Stop this task? Any transcript it already has is kept, so Re-run can pick it up later.", stopped: "Stopped", del_busy_confirm: "This task is still running. Stop and delete it?",
     ob_title: "Before you start", ob_sub: "A few tools need to be installed the first time. For anything missing, copy the command into Terminal and run it, then click Check again.",
     ob_brew: "Homebrew (installs software)", ob_brew_d: "Needed to install the tools below on a Mac. Open Terminal (search for it in Launchpad), paste this line, press Return and enter your Mac password when asked.",
     ob_dl: "Downloader: yt-dlp", ob_dl_d: "Gets subtitles and audio from YouTube, Twitch, Bilibili and other sites.",
@@ -254,7 +256,7 @@ function applyI18n(root = document) {
 
 // 后端的中文进度 / 报错 → 英文(按开头匹配;对不上的原样返回)
 const SERVER_EN = [
-  [/^排队中$/, "Queued"], [/^Key 不对/, "That key was rejected; check you copied all of it"], [/^连不上 (\S+?):/, "Could not reach $1"], [/^接口地址要以/, "The API address must start with https://"], [/^排队中\(沿用任务 (\d+) 的文字稿\)$/, "Queued (reusing the transcript of #$1)"], [/^这个任务还没拿到文字稿/, "The transcript isn't ready yet; try again once it is"], [/^重新排队$/, "Queued again"], [/^开始处理…$/, "Starting…"], [/^等前一个任务转写完…$/, "Waiting for the previous task to finish transcribing…"], [/^选了「方言」要用阿里云百炼识别/, "Chinese dialect uses Alibaba Cloud Model Studio: add its API key under Settings → Dialect recognition first"], [/^阿里云百炼 Key 不对/, "The Model Studio key was rejected or speech recognition isn't enabled; check it under Settings → Dialect recognition"], [/^上次未完成,重新排队$/, "Interrupted last time, queued again"],
+  [/^排队中$/, "Queued"], [/^Key 不对/, "That key was rejected; check you copied all of it"], [/^连不上 (\S+?):/, "Could not reach $1"], [/^接口地址要以/, "The API address must start with https://"], [/^排队中\(沿用任务 (\d+) 的文字稿\)$/, "Queued (reusing the transcript of #$1)"], [/^这个任务还没拿到文字稿/, "The transcript isn't ready yet; try again once it is"], [/^重新排队$/, "Queued again"], [/^开始处理…$/, "Starting…"], [/^等前一个任务转写完…$/, "Waiting for the previous task to finish transcribing…"], [/^选了「方言」要用阿里云百炼识别/, "Chinese dialect uses Alibaba Cloud Model Studio: add its API key under Settings → Dialect recognition first"], [/^阿里云百炼 Key 不对/, "The Model Studio key was rejected or speech recognition isn't enabled; check it under Settings → Dialect recognition"], [/^上次未完成,重新排队$/, "Interrupted last time, queued again"], [/^已停止。要重新开始点「重跑」/, "Stopped. Click Re-run to start again, or delete it if you picked the wrong file"], [/^任务还在停止中/, "Still stopping; click Re-run again in a few seconds"], [/^任务没在跑$/, "The task isn't running"],
   [/^拿文字稿…$/, "Getting the transcript…"], [/^整理讲义稿…$/, "Preparing the transcript…"], [/^写总结…$/, "Writing the summary…"], [/^核对时间戳…$/, "Checking timestamps…"], [/^核对专名…$/, "Checking names…"],
   [/^写总结… 已生成 (\d+) 字$/, "Writing the summary… $1 characters so far"],
   [/^核对没过,让模型按检查结果改一轮…$/, "The check found issues; asking the AI to fix them…"], [/^(?:修正后)?核对没过,让模型按检查结果改\(第 (\d) 次\)…$/, "The check found issues; asking the AI to fix them (attempt $1)…"],

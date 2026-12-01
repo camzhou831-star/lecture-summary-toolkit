@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import config, db, export, llm, materials, pipeline, sources, templates, update, worker
+from . import cancel, config, db, export, llm, materials, pipeline, sources, templates, update, worker
 
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 LANGS = {"auto", "zh", "dialect", "en", "ja", "ko", "fr", "de", "es"}
@@ -379,6 +379,9 @@ def retry(tid: int):
     t = _task(tid)
     if t["status"] == "running":
         raise HTTPException(409, "任务正在跑")
+    if worker.running(tid):
+        raise HTTPException(409, "任务还在停止中,过几秒再点重跑")
+    cancel.clear(tid)           # 排队时停掉的任务没有线程来清标记
     db.update(tid, status="queued", message="重新排队", check_ok=None, check_report=None)
     worker.kick()
     return _public(db.get(tid))
@@ -486,13 +489,35 @@ def shot_file(tid: int, name: str):
     return FileResponse(p)
 
 
+STOPPED = "已停止。要重新开始点「重跑」;选错了文件可以直接删掉"
+
+
+def _stop(tid, t):
+    """排队中的直接标成已停止;正在跑的结束它的外部命令,线程下一次写进度时退出(见 cancel.py)"""
+    cancel.request(tid)         # 排队中的也打标记:万一这一刻正好被拿去跑,它第一次写进度就退出
+    db.append_log(tid, "== 已手动停止")
+    db.update(tid, status="failed", message=STOPPED)
+
+
+@app.post("/api/tasks/{tid}/stop")
+def stop_task(tid: int):
+    """选错文件 / 用途时中途放弃"""
+    t = _task(tid)
+    if t["status"] not in ("queued", "running"):
+        raise HTTPException(409, "任务没在跑")
+    _stop(tid, t)
+    return _public(db.get(tid))
+
+
 @app.delete("/api/tasks/{tid}")
 def delete_task(tid: int):
     t = _task(tid)
-    if t["status"] == "running":
-        raise HTTPException(409, "任务正在跑,等它结束再删")
+    if t["status"] in ("queued", "running"):       # 正在跑的也能删:先停再删
+        _stop(tid, t)
     shutil.rmtree(pipeline.task_root(tid), ignore_errors=True)
     db.delete(tid)
+    if not worker.running(tid):     # 没有线程在跑(排队中就删了):标记这里清;在跑的由线程退出时清
+        cancel.clear(tid)
     return {"ok": True}
 
 

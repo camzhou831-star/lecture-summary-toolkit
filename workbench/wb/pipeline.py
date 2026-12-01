@@ -10,7 +10,7 @@ import subprocess
 import sys
 import time
 
-from . import account, breakdown, config, db, heavy, llm, materials, names, review, slidenotes, sources, templates
+from . import account, breakdown, cancel, config, db, heavy, llm, materials, names, review, slidenotes, sources, templates
 
 sys.path.insert(0, config.TOOLS)
 import headings as H  # noqa: E402  录播课工具的小节标题约定
@@ -575,6 +575,7 @@ def run_task(task_id):
                 if bad:
                     db.update(task_id, message=f"复核审核意见(第 {n} 轮,{len(bad)} 条)…")
                     def judge(pt):
+                        cancel.bind(task_id)        # 复核在另开的线程里跑:也算这个任务的,停止时一起结束
                         prov, temp = pt
                         try:
                             return review.parse_votes(ask(review.judge_messages(mats, md, bad, lang, see=fdir if prov == "claude" else None), f"第{n}轮复核",

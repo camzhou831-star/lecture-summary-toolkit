@@ -54,8 +54,11 @@ def list_videos(url, timeout=90):
 def fill_counts(urls, groups=4, timeout=120):
     """列表里没有数字时,用 yt-dlp 逐条读视频信息(不下载),分几组并行;→ [(id, 播放, 点赞)]"""
     from concurrent.futures import ThreadPoolExecutor
+    from . import cancel
+    tid = cancel.current()
 
     def run(chunk):
+        cancel.bind(tid)        # 线程池里开的 yt-dlp 也算这个任务的,停止时一起结束
         cmd = [sources.need("yt-dlp"), *sources.ytdlp_auth(), "--skip-download", "-j", "--no-warnings", "--ignore-errors", *chunk]
         try:
             r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)

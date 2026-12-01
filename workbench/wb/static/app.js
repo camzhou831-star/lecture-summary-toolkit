@@ -351,7 +351,8 @@ function drawDetail(t) {
   $("#d-open").hidden = t.kind === "local"; if (t.kind !== "local") $("#d-open").href = t.source;
   const done = t.status === "done";
   $("#d-copy").disabled = $("#d-download").disabled = !done;
-  $("#d-retry").disabled = $("#d-del").disabled = t.status === "running";
+  const busy = t.status === "running" || t.status === "queued";     // 跑着 / 排着队:可以停止,停了才能重跑;删除随时可以(跑着的先停再删)
+  $("#d-stop").hidden = !busy; $("#d-retry").hidden = busy;
 
   const tr = window.t;
   $("#cmp-wrap").hidden = !(t.template === "breakdown" && t.status === "done");
@@ -784,11 +785,21 @@ $("#d-compare").onclick = (e) => {
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("#derive-pop").hidden = true; });
 
 $("#d-retry").onclick = async () => {
-  await api(`/api/tasks/${current.id}/retry`, { method: "POST" }); rendered = {}; toast(t("requeued")); refresh(); openTask(current.id);
+  try { await api(`/api/tasks/${current.id}/retry`, { method: "POST" }); }
+  catch (err) { toast(trServer(err.message), 3000); return; }
+  rendered = {}; toast(t("requeued")); refresh(); openTask(current.id);
+};
+$("#d-stop").onclick = async () => {
+  if (!confirm(t("stop_confirm"))) return;
+  try { await api(`/api/tasks/${current.id}/stop`, { method: "POST" }); }
+  catch (err) { toast(trServer(err.message), 3000); return; }
+  toast(t("stopped")); await refresh(); openTask(current.id);
 };
 $("#d-del").onclick = async () => {
-  if (!confirm(t("del_confirm"))) return;
-  await api(`/api/tasks/${current.id}`, { method: "DELETE" });
+  const busy = current.status === "running" || current.status === "queued";
+  if (!confirm(t(busy ? "del_busy_confirm" : "del_confirm"))) return;
+  try { await api(`/api/tasks/${current.id}`, { method: "DELETE" }); }
+  catch (err) { toast(trServer(err.message), 3000); return; }
   toast(t("deleted")); await refresh(); location.hash = "#/library";
 };
 

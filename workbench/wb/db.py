@@ -8,7 +8,7 @@ import sqlite3
 import threading
 import time
 
-from . import config
+from . import cancel, config
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tasks (
@@ -86,6 +86,7 @@ def list_all(limit=100):
 def update(task_id, **fields):
     if not fields:
         return
+    cancel.check_write(task_id)         # 任务已手动停止:它自己的线程不再写(抛 Cancelled 退出)
     for k in ("timings", "meta"):
         if k in fields and not isinstance(fields[k], str):
             fields[k] = json.dumps(fields[k], ensure_ascii=False)
@@ -96,6 +97,7 @@ def update(task_id, **fields):
 
 
 def append_log(task_id, text):
+    cancel.check_write(task_id)
     with _lock, connect() as c:
         c.execute("UPDATE tasks SET log = log || ?, updated_at=? WHERE id=?", (text.rstrip("\n") + "\n", time.time(), task_id))
 
