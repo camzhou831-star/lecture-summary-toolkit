@@ -225,6 +225,8 @@ def download(url, dest, sha256=None, label=None):
                 shown = done * 10 // total; print(f"   {shown * 10}%  ({done >> 20} / {total >> 20} MB)", file=sys.stderr)
             elif not total and (done >> 20) // 100 != shown and done >= (1 << 20):      # 服务器没给文件大小:每 100 MB 报一次已下载多少
                 shown = (done >> 20) // 100; print(f"   已下载 {done >> 20} MB", file=sys.stderr)
+    if total and done != total:      # 连接中途断了但没报错:只下了一部分,不能当成下好了(12-02 朋友 Windows 上模型疑似不完整)
+        os.remove(tmp); raise OSError(f"下载不完整({done >> 20} / {total >> 20} MB)")
     if total < (1 << 20):
         print(f"   完成({max(done >> 10, 1)} KB)" if done < (1 << 20) else f"   完成({done >> 20} MB)", file=sys.stderr)
     if sha256 and h.hexdigest() != sha256:
@@ -249,19 +251,39 @@ def download_hf(url, dest, label=None):
             print(f"   连不上 {base}({e}),换下一个下载地址", file=sys.stderr)
     sys.exit(f"错误: 模型下载失败(试过 {', '.join(b for b in bases if b)}): {last}")
 
-def ensure_model(name):
-    path = os.path.join(MODEL_DIR, f"ggml-{name}.bin")
+MODEL_SIZES = {"ggml-large-v3-turbo.bin": 1624555275, "ggml-large-v3-turbo-q5_0.bin": 574041195, "ggml-base.bin": 147951465,
+               "ggml-tiny.en.bin": 77704715, VAD_NAME: 885098}      # 已知模型的字节数:用来发现没下完整的文件
+
+def model_problem(path):
+    """模型文件有问题就返回原因(文件头不是 ggml、大小不对),没问题返回 None。
+    下载中途断开、镜像返回了网页时,文件存在但 whisper 读不了,报 failed to initialize whisper context(退出码 3)"""
+    try:
+        size = os.path.getsize(path)
+        with open(path, "rb") as f: head = f.read(4)
+    except OSError as e: return f"读不了({e})"
+    if head != b"lmgg": return f"文件头不对,不是 whisper 模型(可能下成了网页,{size} 字节)"
+    want = MODEL_SIZES.get(os.path.basename(path))
+    if want and size != want: return f"大小不对({size >> 20} MB,应为 {want >> 20} MB),多半是没下完整"
+    return None
+
+def _ensure(path, url, first_msg):
+    bad = model_problem(path) if os.path.isfile(path) else None
+    if bad:
+        print(f"== ⚠️ {os.path.basename(path)} {bad},删掉重新下载...", file=sys.stderr)
+        os.remove(path)
     if not os.path.isfile(path):
-        print(f"首次使用,下载 whisper 模型 {name} ...", file=sys.stderr)
-        download_hf(MODEL_URL.format(name=name), path)
+        print(first_msg, file=sys.stderr)
+        download_hf(url, path)
+        bad = model_problem(path)
+        if bad:
+            os.remove(path); sys.exit(f"错误: 下载的 {os.path.basename(path)} {bad};已删除,请重试")
     return path
 
+def ensure_model(name):
+    return _ensure(os.path.join(MODEL_DIR, f"ggml-{name}.bin"), MODEL_URL.format(name=name), f"首次使用,下载 whisper 模型 {name} ...")
+
 def ensure_vad():
-    path = os.path.join(MODEL_DIR, VAD_NAME)
-    if not os.path.isfile(path):
-        print("首次使用,下载 Silero VAD 模型(约 1 MB)...", file=sys.stderr)
-        download_hf(VAD_URL, path)
-    return path
+    return _ensure(os.path.join(MODEL_DIR, VAD_NAME), VAD_URL, "首次使用,下载 Silero VAD 模型(约 1 MB)...")
 
 def install_whisper_windows(kind="cpu"):
     """解压 Windows 版 whisper.cpp(kind: vulkan / cuda / cpu;vulkan 用安装包 vendor/ 里的 zip,另两种从官方下载);

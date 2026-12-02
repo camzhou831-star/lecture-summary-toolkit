@@ -1546,3 +1546,31 @@ def test_long_audio_chunking_helpers(monkeypatch):
                            (1800, "1\r\n00:00:00,500 --> 00:00:03,000\r\n第二段\r\n\r\n2\r\n00:00:04,000 --> 00:00:05,000\r\n\r\n")])
     assert merged == ("1\n00:00:01,000 --> 00:00:02,500\n第一句\n\n2\n00:29:59,000 --> 00:30:00,000\n跨界\n\n"
                       "3\n00:30:00,500 --> 00:30:03,000\n第二段\n\n")
+
+
+def test_broken_model_is_downloaded_again(tmp_path, monkeypatch):
+    """模型没下完整 / 下成了网页时,whisper 报 failed to initialize whisper context(12-02 朋友 Windows):发现就删掉重下"""
+    import importlib, io
+    tools = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "工具")
+    monkeypatch.syspath_prepend(tools)
+    deps = importlib.import_module("deps")
+    monkeypatch.setattr(deps, "MODEL_DIR", str(tmp_path))
+    monkeypatch.setitem(deps.MODEL_SIZES, "ggml-x.bin", 10)
+    p = tmp_path / "ggml-x.bin"
+    p.write_bytes(b"<html>")
+    assert "文件头不对" in deps.model_problem(str(p))
+    p.write_bytes(b"lmgg12")
+    assert "大小不对" in deps.model_problem(str(p))
+    got = []
+    monkeypatch.setattr(deps, "download_hf", lambda url, dest, label=None: (got.append(url), open(dest, "wb").write(b"lmgg123456")))
+    assert deps.ensure_model("x") == str(p) and got and deps.model_problem(str(p)) is None
+    assert deps.ensure_model("x") == str(p) and len(got) == 1          # 好的不重下
+
+    class R(io.BytesIO):                                                 # 服务器说 2 MB,只给了 1 MB 就断了
+        headers = {"Content-Length": str(2 << 20)}
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+    monkeypatch.setattr(deps.urllib.request, "urlopen", lambda *a, **k: R(b"x" * (1 << 20)))
+    with pytest.raises(OSError, match="下载不完整"):
+        deps.download("http://h/x", str(tmp_path / "y.bin"))
+    assert not os.path.exists(tmp_path / "y.bin.tmp")

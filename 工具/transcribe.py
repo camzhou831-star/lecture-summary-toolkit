@@ -86,7 +86,8 @@ def merge_srt(parts):
 EXIT_HINTS = {0xC0000005: "(0xC0000005 访问冲突:程序读写了非法内存)",
               0xC000001D: "(0xC000001D 非法指令:CPU 不支持程序用到的加速指令)",
               0xC0000409: "(0xC0000409 程序自己中止:常见于内存不够分配失败,或 whisper 内部检查没通过)",
-              0xC0000135: "(0xC0000135 缺少 DLL:安装不完整或缺 VC++ 运行库)"}
+              0xC0000135: "(0xC0000135 缺少 DLL:安装不完整或缺 VC++ 运行库)",
+              3: "(3:whisper 读不了模型文件,见上面 whisper 自己的报错)"}
 
 def main():
     if len(sys.argv) < 2: sys.exit("用法: transcribe.py <视频或音频文件> [语言码]")
@@ -162,11 +163,11 @@ def main():
                 cpu_cli = os.path.join(deps.whisper_win_dir("cpu"), "whisper-cli.exe")
                 if rc != 0 and deps.WINDOWS and os.path.isfile(cpu_cli) and os.path.normcase(cpu_cli) != os.path.normcase(whisper):
                     log(f"== GPU 版 whisper.cpp 启动不了(退出码 {rc},常见原因:显卡驱动太旧或没装),改用 CPU 版...")
-                    rc = run_whisper("--no-gpu", *vad_args, *prompt_args, "--suppress-nst", exe=cpu_cli)
+                    rc = run_whisper("--no-gpu", *vad_args, *prompt_args, "--suppress-nst", exe=cpu_cli, quiet=False)   # 把 whisper 自己的报错留进日志
                 safe = deps.safe_cpu_cli() if rc != 0 and deps.WINDOWS else None
                 if safe and os.path.normcase(safe) != os.path.normcase(whisper):
                     log(f"== CPU 版也没跑成(退出码 {rc}),改用只带 AVX2 加速的 CPU 版再试...")
-                    rc = run_whisper("--no-gpu", *vad_args, *prompt_args, "--suppress-nst", exe=safe)
+                    rc = run_whisper("--no-gpu", *vad_args, *prompt_args, "--suppress-nst", exe=safe, quiet=False)
             return rc
 
         def chunked():
