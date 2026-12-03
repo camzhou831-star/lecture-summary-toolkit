@@ -1574,3 +1574,24 @@ def test_broken_model_is_downloaded_again(tmp_path, monkeypatch):
     with pytest.raises(OSError, match="下载不完整"):
         deps.download("http://h/x", str(tmp_path / "y.bin"))
     assert not os.path.exists(tmp_path / "y.bin.tmp")
+
+
+def test_resumed_or_retried_task_says_so_in_log(env):
+    """工作台重开后接着跑、手动重跑:日志里写一行说明,免得以为又转写了一遍"""
+    from fastapi.testclient import TestClient
+    db = env["db"]
+    kind, vid, src = env["sources"].parse_source(env["srt"])
+    tid = db.create(kind, src, vid)
+    db.update(tid, status="running")
+    db.append_log(tid, "== 拿文字稿 用时 1673.1 秒")
+    db.init()                                     # 相当于工作台重开
+    t = db.get(tid)
+    assert t["status"] == "queued" and "工作台重开过" in t["log"] and t["log"].index("1673.1") < t["log"].index("工作台重开过")
+    with TestClient(env["server"].app) as c:
+        db.update(tid, status="failed")
+        assert c.post(f"/api/tasks/{tid}/retry").status_code == 200
+        assert "== 重跑:" in db.get(tid)["log"]
+        tid2 = db.create(kind, src, vid)          # 没跑过的任务:不写
+        db.update(tid2, status="failed")
+        c.post(f"/api/tasks/{tid2}/retry")
+        assert "重跑" not in db.get(tid2)["log"]

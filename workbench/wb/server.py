@@ -383,6 +383,8 @@ def retry(tid: int):
         raise HTTPException(409, "任务还在停止中,过几秒再点重跑")
     cancel.clear(tid)           # 排队时停掉的任务没有线程来清标记
     db.update(tid, status="queued", message="重新排队", check_ok=None, check_report=None)
+    if t.get("log"):
+        db.append_log(tid, db.RETRIED)
     worker.kick()
     return _public(db.get(tid))
 

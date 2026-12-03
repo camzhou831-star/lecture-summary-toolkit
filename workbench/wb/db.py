@@ -47,11 +47,15 @@ def connect():
     return c
 
 
+RESUMED = "\n== 工作台重开过,这个任务接着上次的进度跑:已经做完的步骤(比如转写好的文字稿)直接用,不重做\n"
+RETRIED = "\n== 重跑:已经做完的步骤(比如转写好的文字稿)直接用,不重做\n"
+
+
 def init():
     with connect() as c:
         c.executescript(SCHEMA)
         # 上次关掉时还在跑的任务:重新排队(每一步都能从已有产物接着做)
-        c.execute("UPDATE tasks SET status='queued', message='上次未完成,重新排队' WHERE status='running'")
+        c.execute("UPDATE tasks SET status='queued', message='上次未完成,重新排队', log = log || ? WHERE status='running'", (RESUMED,))
 
 
 def row_dict(r):
