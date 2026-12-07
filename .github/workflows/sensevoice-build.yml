@@ -15,14 +15,15 @@ jobs:
       - name: build
         shell: pwsh
         run: |
-          cmake -S sv -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DSENSE_VOICE_BUILD_EXAMPLES=OFF `
+          cmake -S sv -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DSENSE_VOICE_BUILD_EXAMPLES=OFF -DSENSE_VOICE_ALL_WARNINGS=OFF `
             -DGGML_NATIVE=OFF -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_OPENMP=OFF `
             -DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
           cmake --build build --config Release --target sense-voice-main -j 4
           $exe = Get-ChildItem build -Recurse -Filter sense-voice-main.exe | Select-Object -First 1
           New-Item -ItemType Directory out | Out-Null; Copy-Item $exe.FullName out/
           Copy-Item sv/LICENSE out/LICENSE-SenseVoice.cpp.txt
-          & "${env:ProgramFiles}\Microsoft Visual Studio\2022\Enterprise\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" /dependents out/sense-voice-main.exe
+          $db = Get-ChildItem "${env:ProgramFiles}\Microsoft Visual Studio" -Recurse -Filter dumpbin.exe -ErrorAction SilentlyContinue | Where-Object FullName -like "*Hostx64\x64*" | Select-Object -First 1
+          if ($db) { & $db.FullName /dependents out/sense-voice-main.exe }
           Get-FileHash out/sense-voice-main.exe
       - uses: actions/upload-artifact@v4
         with: {name: sensevoice-windows-x64, path: out/}
@@ -49,13 +50,13 @@ jobs:
           $s = Get-Date; & $cli.FullName -m turbo.bin -f long.wav -l zh -t $t --no-gpu -np -otxt -of wh; "WHISPER exit=$LASTEXITCODE $(((Get-Date)-$s).TotalSeconds) s"
           Get-Content wh.txt -TotalCount 3
   macos:
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
         with: {repository: lovemefan/SenseVoice.cpp, ref: "${{ env.SV_REF }}", submodules: recursive, path: sv}
       - name: build
         run: |
-          cmake -S sv -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DSENSE_VOICE_BUILD_EXAMPLES=OFF \
+          cmake -S sv -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DSENSE_VOICE_BUILD_EXAMPLES=OFF -DSENSE_VOICE_ALL_WARNINGS=OFF \
             -DGGML_NATIVE=OFF -DGGML_METAL_EMBED_LIBRARY=ON -DGGML_OPENMP=OFF -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0
           cmake --build build --config Release --target sense-voice-main -j 4
           mkdir out && cp build/bin/sense-voice-main out/ && cp sv/LICENSE out/LICENSE-SenseVoice.cpp.txt
