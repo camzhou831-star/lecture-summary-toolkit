@@ -1,0 +1,68 @@
+name: sensevoice-build
+# 编译 SenseVoice.cpp(固定提交,静态链接成单个可执行文件),在 Windows CPU 上和 whisper 比速度;产物下载后提交进 vendor/sensevoice/
+on:
+  push:
+    branches: [ci/sensevoice-build]
+  workflow_dispatch:
+env:
+  SV_REF: 6503f51c2357034e1443c86dabeb24ad026c4b45
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: {repository: lovemefan/SenseVoice.cpp, ref: "${{ env.SV_REF }}", submodules: recursive, path: sv}
+      - name: build
+        shell: pwsh
+        run: |
+          cmake -S sv -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DSENSE_VOICE_BUILD_EXAMPLES=OFF `
+            -DGGML_NATIVE=OFF -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_OPENMP=OFF `
+            -DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+          cmake --build build --config Release --target sense-voice-main -j 4
+          $exe = Get-ChildItem build -Recurse -Filter sense-voice-main.exe | Select-Object -First 1
+          New-Item -ItemType Directory out | Out-Null; Copy-Item $exe.FullName out/
+          Copy-Item sv/LICENSE out/LICENSE-SenseVoice.cpp.txt
+          & "${env:ProgramFiles}\Microsoft Visual Studio\2022\Enterprise\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" /dependents out/sense-voice-main.exe
+          Get-FileHash out/sense-voice-main.exe
+      - uses: actions/upload-artifact@v4
+        with: {name: sensevoice-windows-x64, path: out/}
+      - name: test and bench vs whisper (CPU)
+        shell: pwsh
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
+          Invoke-WebRequest https://huggingface.co/lovemefan/sense-voice-gguf/resolve/main/sense-voice-small-q8_0.gguf -OutFile sv.gguf
+          Invoke-WebRequest https://huggingface.co/lovemefan/sense-voice-gguf/resolve/main/asr_example_zh.wav -OutFile zh.wav
+          Invoke-WebRequest https://github.com/ggml-org/whisper.cpp/releases/download/b5130/whisper-bin-x64.zip -OutFile w.zip
+          Expand-Archive w.zip w
+          Invoke-WebRequest https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin -OutFile turbo.bin
+          choco install ffmpeg -y --no-progress | Out-Null
+          # 中文例句重复 120 遍 ≈ 10 分钟音频,两边都用 CPU
+          $list = (1..120 | ForEach-Object { "file 'zh.wav'" }) -join "`n"; Set-Content list.txt $list
+          ffmpeg -loglevel error -f concat -safe 0 -i list.txt -ar 16000 -ac 1 -c:a pcm_s16le long.wav
+          ffprobe -v error -show_entries format=duration -of csv=p=0 long.wav
+          $n = [Environment]::ProcessorCount; $t = [Math]::Min(8, $n); "CPU threads: $n, using $t"
+          out/sense-voice-main.exe -m sv.gguf -f zh.wav -l zh -itn -t $t -np
+          "exit=$LASTEXITCODE"
+          $s = Get-Date; out/sense-voice-main.exe -m sv.gguf -f long.wav -l zh -itn -t $t -np > sv.txt; "SENSEVOICE exit=$LASTEXITCODE $(((Get-Date)-$s).TotalSeconds) s, lines $((Get-Content sv.txt).Count)"
+          Get-Content sv.txt -TotalCount 3
+          $cli = Get-ChildItem w -Recurse -Filter whisper-cli.exe | Select-Object -First 1
+          $s = Get-Date; & $cli.FullName -m turbo.bin -f long.wav -l zh -t $t --no-gpu -np -otxt -of wh; "WHISPER exit=$LASTEXITCODE $(((Get-Date)-$s).TotalSeconds) s"
+          Get-Content wh.txt -TotalCount 3
+  macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+        with: {repository: lovemefan/SenseVoice.cpp, ref: "${{ env.SV_REF }}", submodules: recursive, path: sv}
+      - name: build
+        run: |
+          cmake -S sv -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DSENSE_VOICE_BUILD_EXAMPLES=OFF \
+            -DGGML_NATIVE=OFF -DGGML_METAL_EMBED_LIBRARY=ON -DGGML_OPENMP=OFF -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0
+          cmake --build build --config Release --target sense-voice-main -j 4
+          mkdir out && cp build/bin/sense-voice-main out/ && cp sv/LICENSE out/LICENSE-SenseVoice.cpp.txt
+          otool -L out/sense-voice-main; shasum -a 256 out/sense-voice-main
+          curl -sL -o sv.gguf https://huggingface.co/lovemefan/sense-voice-gguf/resolve/main/sense-voice-small-q8_0.gguf
+          curl -sL -o zh.wav https://huggingface.co/lovemefan/sense-voice-gguf/resolve/main/asr_example_zh.wav
+          out/sense-voice-main -m sv.gguf -f zh.wav -l zh -itn -t 4 -np; echo "exit=$?"
+          out/sense-voice-main -m sv.gguf -f zh.wav -l zh -itn -t 4 -np -ng; echo "cpu exit=$?"
+      - uses: actions/upload-artifact@v4
+        with: {name: sensevoice-macos-arm64, path: out/}
