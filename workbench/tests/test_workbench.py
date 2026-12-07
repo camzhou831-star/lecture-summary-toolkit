@@ -764,7 +764,7 @@ def test_claude_writer_can_open_screenshots(env, monkeypatch):
     tid = db.create(kind, src, vid)
     fdir = os.path.join(p.task_root(tid), "画面", vid)
     os.makedirs(fdir)
-    open(os.path.join(fdir, "t00060s.jpg"), "wb").write(b"jpg")
+    open(os.path.join(fdir, "t00060s.jpg"), "wb").write(b"jpg")         # 坏图:接触表照样拼(这一格留白),不影响写总结
     json.dump([{"file": "t00060s.jpg", "t": 60, "text": "Rubric: zero marks", "chars": 18}], open(os.path.join(fdir, "ocr.json"), "w"))
     cited = GOOD.replace("学习率决定步长", "学习率决定步长 [课件 t00060s.jpg]")
     calls = []
@@ -776,7 +776,7 @@ def test_claude_writer_can_open_screenshots(env, monkeypatch):
             return '{"fixes": [], "unsure": []}', {"model": "fake", "usage": None, "finish_reason": "stop"}
         if ("课程总结的审核员" in sysm or "抽查复核员" in sysm):
             return '{"verdict": "通过", "issues": []}', {"model": "fake", "usage": None, "finish_reason": "stop"}
-        assert "Read 工具打开" in sysm and fdir in sysm
+        assert "Read 工具打开" in sysm and fdir in sysm and "接触表/sheetNN.jpg" in sysm
         return cited, {"model": "fake", "usage": None, "finish_reason": "stop"}
     monkeypatch.setattr(llm, "chat", fake_chat)
     monkeypatch.setattr(llm, "resolve", lambda provider=None: "claude")
@@ -1636,3 +1636,75 @@ def test_codex_instructions_go_in_developer_slot(env, monkeypatch):
     assert seen["stdin"] == "资料"
     monkeypatch.setattr(llm.os, "name", "nt")
     assert llm.codex_instructions("长" * 8000) is None and llm.codex_instructions("短") is not None
+
+
+# ---------- 接触表 ----------
+
+
+def _make_frames(d, n, chars):
+    frames = []
+    for i in range(n):
+        f = f"t{i * 12:05d}s.jpg"
+        from PIL import Image
+        im = Image.new("RGB", (1920, 1080), (i * 20 % 255, 80, 120))
+        im.paste((255, 255, 255), (100, 100, 900, 500))          # 有内容的帧(纯色帧不进总览)
+        im.save(os.path.join(d, f))
+        frames.append({"file": f, "t": i * 12, "chars": chars(i)})
+    json.dump(frames, open(os.path.join(d, "ocr.json"), "w"))
+
+
+def test_contact_sheets_tile_low_text_frames(tmp_path):
+    d = str(tmp_path)
+    _make_frames(d, 7, lambda i: 10 if i != 3 else 500)       # 第 4 帧文字多,不用看图
+    got = _contact().build(d)
+    assert [os.path.basename(p) for p in got] == ["sheet01.jpg", "sheet02.jpg"]     # 6 张该看图 → 4 + 2
+    assert json.load(open(os.path.join(d, _contact().SUBDIR, "frames.json"))) == [
+        "t00000s.jpg", "t00012s.jpg", "t00024s.jpg", "t00048s.jpg", "t00060s.jpg", "t00072s.jpg"]
+    from PIL import Image
+    assert Image.open(got[0]).size == (_contact().COLS * _contact().TILE_W, _contact().ROWS * (_contact().TILE_H + _contact().LABEL_H))
+    m = os.path.getmtime(got[0])
+    assert _contact().build(d) == got and os.path.getmtime(got[0]) == m        # 没变就不重拼
+
+
+def test_contact_sheets_cap_and_empty(tmp_path):
+    d = str(tmp_path)
+    assert _contact().build(d) == []                       # 没有 ocr.json
+    _make_frames(d, 60, lambda i: 0)
+    assert len(_contact().build(d)) == _contact().MAX_SHEETS
+
+
+def _contact():
+    from wb import contact
+    return contact
+
+
+def test_codex_writer_gets_contact_sheets(env, monkeypatch):
+    """Codex 写总结:原来一张截图都看不到,现在附上该看图截图的总览(接触表)"""
+    from PIL import Image
+    db, p, llm = env["db"], env["pipeline"], env["llm"]
+    kind, vid, src = env["sources"].parse_source(env["srt"])
+    tid = db.create(kind, src, vid)
+    fdir = os.path.join(p.task_root(tid), "画面", vid)
+    os.makedirs(fdir)
+    im = Image.new("RGB", (1280, 720), "navy")
+    im.paste((255, 255, 255), (100, 100, 600, 400))
+    im.save(os.path.join(fdir, "t00060s.jpg"))
+    json.dump([{"file": "t00060s.jpg", "t": 60, "text": "", "chars": 0}], open(os.path.join(fdir, "ocr.json"), "w"))
+    seen = []
+
+    def fake_chat(messages, on_progress=None, **k):
+        sysm = messages[0]["content"]
+        if "专名校对员" in sysm:
+            return '{"fixes": [], "unsure": []}', {"model": "fake", "usage": None, "finish_reason": "stop"}
+        if ("课程总结的审核员" in sysm or "抽查复核员" in sysm):
+            return '{"verdict": "通过", "issues": []}', {"model": "fake", "usage": None, "finish_reason": "stop"}
+        seen.append((sysm, k))
+        return GOOD, {"model": "fake", "usage": None, "finish_reason": "stop"}
+    monkeypatch.setattr(llm, "chat", fake_chat)
+    monkeypatch.setattr(llm, "resolve", lambda provider=None: "codex")
+    monkeypatch.setattr(llm, "available", lambda: {"claude": (True, ""), "codex": (True, ""), "api": (False, "")})
+    p.run_task(tid)
+    assert db.get(tid)["status"] == "done", db.get(tid)["log"]
+    sysm, k = seen[0]
+    assert k["images"] == [os.path.join(fdir, "接触表", "sheet01.jpg")] and os.path.isfile(k["images"][0])
+    assert "总览图已经附在用户消息后面" in sysm

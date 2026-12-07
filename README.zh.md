@@ -116,6 +116,9 @@ Windows 双击 `install.cmd`。流程见 [`skills/video-summary/SKILL.md`](skill
 
 - 界面的配色和布局参考了 [TreeUI](https://github.com/Viserion77/treeui)（MIT）
 - 会议纪要模板改编自 [Meetily](https://github.com/Zackriya-Solutions/meetily)（MIT）
+- 文风规则参考了 [humanizer](https://github.com/blader/humanizer)（MIT）和 [qu-ai-wei](https://github.com/LifelongLazyLearner/qu-ai-wei)（MIT）
+- 复习卡出题规则改编自 Magnus Ingebrigtsen 的 [anki-flashcard-skill](https://github.com/Psykt47/anki-flashcard-skill)（2026，doi:10.5281/zenodo.22033018），[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+- 截图总览（接触表）的做法参考了 [claude-youtube-summary-skill](https://github.com/frack318-png/claude-youtube-summary-skill)（MIT）
 - 下载、转写和音视频处理靠 [yt-dlp](https://github.com/yt-dlp/yt-dlp)、[whisper.cpp](https://github.com/ggml-org/whisper.cpp)、[FFmpeg](https://ffmpeg.org/)
 
 ## 许可证

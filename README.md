@@ -116,6 +116,9 @@ On Windows, double-click `install.cmd`. The flow is in [`skills/video-summary/SK
 
 - Interface colours and layout based on [TreeUI](https://github.com/Viserion77/treeui) (MIT)
 - Meeting-note templates adapted from [Meetily](https://github.com/Zackriya-Solutions/meetily) (MIT)
+- Writing-style rules draw on [humanizer](https://github.com/blader/humanizer) (MIT) and [qu-ai-wei](https://github.com/LifelongLazyLearner/qu-ai-wei) (MIT)
+- Flashcard rules adapted from [anki-flashcard-skill](https://github.com/Psykt47/anki-flashcard-skill) by Magnus Ingebrigtsen (2026, doi:10.5281/zenodo.22033018), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+- Screenshot contact sheets inspired by [claude-youtube-summary-skill](https://github.com/frack318-png/claude-youtube-summary-skill) (MIT)
 - Downloading, transcription and media handling by [yt-dlp](https://github.com/yt-dlp/yt-dlp), [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and [FFmpeg](https://ffmpeg.org/)
 
 ## License

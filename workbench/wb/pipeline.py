@@ -10,7 +10,7 @@ import subprocess
 import sys
 import time
 
-from . import account, breakdown, cancel, config, db, heavy, llm, materials, names, review, skills, slidenotes, sources, templates
+from . import account, breakdown, cancel, config, contact, db, heavy, llm, materials, names, review, skills, slidenotes, sources, templates
 
 sys.path.insert(0, config.TOOLS)
 import headings as H  # noqa: E402  录播课工具的小节标题约定
@@ -335,9 +335,18 @@ def run_task(task_id):
         fdir = materials.frames_dir(root, task["vid"]) if has_frames else None
         see_dir = fdir if fdir and writer in ("claude", "harness") else None   # 写作方能看图:Claude Code / DeepSeek Harness(只读)
         wkw = {"images_dir": see_dir} if see_dir else {}
+        sheets = contact.build(fdir, log) if fdir and is_course and not only_slides else []    # 该看图的截图拼成总览(见 wb/contact.py)
+        sheets_attached = bool(sheets) and (writer == "codex" or (writer == "api" and llm.api_sees_images()))
+        see_how = None
         if see_dir:
             log(f"== 写总结的 {llm.PROVIDERS[writer]['name']} 可以打开截图看图")
-        rule = materials_rule(bool(slides), has_frames, skills.see(writer, see_dir) if see_dir else None) if is_course else None
+            see_how = skills.see(writer, see_dir) + (contact.note() + "先看总览挑出要细看的,再打开原图。" if sheets else "")
+        elif sheets_attached:       # Codex / DeepSeek 接口:原图一张张附不下,附总览图
+            log(f"== 写总结的 {llm.PROVIDERS[writer]['name']} 会看 {len(sheets)} 张截图总览")
+            see_how = contact.note() + "总览图已经附在用户消息后面;没拼进总览的截图看不到,不要猜它的内容。"
+            if writer == "codex":
+                wkw = {"images": sheets}
+        rule = materials_rule(bool(slides), has_frames, see_how) if is_course else None
         sysp = slidenotes.system_prompt(task["out_lang"]) if only_slides else system_prompt(task["out_lang"], task["template"], rule)
         user_content = user_prompt(task, meta, transcript, slides)
         if page_imgs:          # 课件里以图为主的页:能看图的写作方看图写「图示解读」
@@ -361,6 +370,10 @@ def run_task(task_id):
         if is_course and not only_slides and isinstance(user_content, str):     # DeepSeek:输出骨架放在消息最后(见 workbench/skills/deepseek.md)
             user_content += skills.tail(writer, "course", headings="\n".join(
                 f"  `{H.heading(k, task['out_lang'])}`" for k in ("notice", "oneliner", "key", "timeline", "signal", "card")))
+        if sheets_attached and writer == "api":
+            user_content = [{"type": "text", "text": user_content}] + [x for i, p in enumerate(sheets) for x in (
+                {"type": "text", "text": f"[截图总览 {i + 1}/{len(sheets)}:接触表/{os.path.basename(p)}]"},
+                {"type": "image_url", "image_url": {"url": slidenotes.data_uri(p)}})]
         messages = [{"role": "system", "content": sysp},
                     {"role": "user", "content": user_content}]
 
