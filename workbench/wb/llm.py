@@ -6,7 +6,12 @@
   harness 本机的 DeepSeek Harness 桌面版(`dsh headless`),用你在 Harness 里登录的 DeepSeek 账号,不用 API Key
   auto    默认:填了 Key 用 api;否则依次 claude、codex、harness
 
-命令行两种都在一个空的临时目录里跑,只读、不让它动文件;讲义稿从标准输入传进去。
+命令行都在一个空的临时目录里跑,只读、不让它动文件;讲义稿从标准输入传进去。
+每家用自己的适配说明(workbench/skills/,见 skills.py),系统提示也按各家认的方式传:
+  Claude Code  --system-prompt-file
+  Codex        -c developer_instructions=…(Windows 上命令行太长时退回拼进标准输入)
+  Harness      临时目录里的 AGENTS.md(Harness 当系统级说明读)
+  接口          system 消息
 """
 import json
 import os
@@ -17,6 +22,7 @@ import time
 
 import httpx
 
+from . import skills
 from .config import llm_config
 
 PROVIDERS = {
@@ -130,6 +136,7 @@ def chat(messages, on_progress=None, max_tokens=8000, temperature=0.3, timeout=1
     """provider 不给就按设置选(见 resolve);审核时传另一家(见 review.reviewer)。model 只对 API 有效(审核用推理模型)。
     看图:Claude Code 给 images_dir(只读,用 Read 工具自己挑着看);Codex 把 images 里的图附在提示后面;API 不看图"""
     p = provider if provider in PROVIDERS else resolve()
+    messages = skills.with_head(messages, p)
     if p == "api":
         return _api(messages, on_progress, max_tokens, temperature, timeout, model)
     if on_progress:
@@ -217,14 +224,24 @@ def _claude(messages, timeout, images_dir=None):
                   "finish_reason": j.get("subtype")}
 
 
+CODEX_ARG_MAX = 7000      # Windows 上 codex 是 .cmd,整条命令不能超过 8191 字符;超了就把说明拼进标准输入
+
+
+def codex_instructions(system):
+    """系统提示 → codex 的 -c 参数(值按 TOML 字符串写;JSON 字符串的转义 TOML 都认)。太长装不进命令行时返回 None"""
+    arg = "developer_instructions=" + json.dumps(system, ensure_ascii=False)
+    return None if os.name == "nt" and len(arg) > CODEX_ARG_MAX else arg
+
+
 def _codex(messages, timeout, images=()):
     system, prompt = _flatten(messages)
     imgs = [f"--image={f}" for f in list(images)[:20] if os.path.isfile(f)]       # 附图:最多 20 张(用 = 写法,免得后面的 - 被当成图)
+    arg = codex_instructions(system)
+    stdin = prompt if arg else f"{system}\n\n---\n\n{prompt}"
     with tempfile.TemporaryDirectory(prefix="wb-codex-") as tmp:
         last = os.path.join(tmp, "last.md")
         _run(["codex", "exec", "--skip-git-repo-check", "--ephemeral", "-s", "read-only", "--color", "never",
-              "-C", tmp, "-o", last, *imgs, "-"],
-             f"{system}\n\n---\n\n{prompt}\n\n(直接输出回答全文,不要运行任何命令、不要读写文件。)", timeout, tmp)
+              *(["-c", arg] if arg else []), "-C", tmp, "-o", last, *imgs, "-"], stdin, timeout, tmp)
         text = open(last, encoding="utf-8").read().strip() if os.path.exists(last) else ""
     if not text:
         raise LLMError("Codex 没有返回内容")
@@ -232,7 +249,8 @@ def _codex(messages, timeout, images=()):
 
 
 def _harness(messages, timeout, model):
-    """dsh headless:只读权限、在空的临时目录里跑,提示从标准输入进去,只取最后的回答。
+    """dsh headless:只读权限、在空的临时目录里跑,只取最后的回答。
+    系统提示写进临时目录的 AGENTS.md(Harness 当系统级说明读,2026-12 实测),资料从标准输入进去。
     截图目录不用另外授权:只读模式下 Harness 能读本机文件(只是不能改),提示里写了路径它会自己打开"""
     dsh = find_dsh()
     if not dsh:
@@ -244,9 +262,9 @@ def _harness(messages, timeout, model):
         name, _, effort = (model or HARNESS_MODEL).partition(":")      # "deepseek-v4-pro:off" = 指定推理强度(off / low / high / max)
         text_patch = HARNESS_PATCH.format(platform=plat, model=name) + (f"    reasoningEffort: {effort}\n" if effort else "")
         open(patch, "w", encoding="utf-8").write(text_patch)
+        open(os.path.join(tmp, "AGENTS.md"), "w", encoding="utf-8").write(system)
         try:
-            out = _run([dsh, "headless", "--patch", patch, "--permission-mode", "read-only", "--json", "-"],
-                       f"{system}\n\n---\n\n{prompt}\n\n(直接输出回答全文,不要修改任何文件。)", timeout, tmp, check=False)
+            out = _run([dsh, "headless", "--patch", patch, "--permission-mode", "read-only", "--json", "-"], prompt, timeout, tmp, check=False)
         except LLMError as e:
             raise LLMError(harness_error("", str(e))) from e
     text, usage, err = parse_harness_events(out)

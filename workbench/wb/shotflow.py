@@ -11,7 +11,7 @@ import os
 import re
 import time
 
-from . import config, db, heavy, llm, shots, slidenotes, sources
+from . import config, db, heavy, llm, shots, skills, slidenotes, sources
 
 DIR = "画面拉片"
 CSV_HEAD = ["视频", "段", "镜头序号", "起秒", "止秒", "时长", "底", "景别", "镜头类型", "持续在动", "主体占画面", "备注"]
@@ -203,7 +203,7 @@ def run(task_id, summary_path, task_root):
         kw, seen = {}, True
         if writer in ("claude", "harness"):
             kw = {"images_dir": d}
-            text += f"\n\n## 图片\n用读文件 / 看图的工具打开 `{d}/` 里的图:镜头NN.jpg 是第 NN 个镜头的代表帧,前5秒-T.jpg 是第 T 秒。"
+            text += "\n\n## 图片\n" + skills.see(writer, d) + "镜头NN.jpg 是第 NN 个镜头的代表帧,前5秒-T.jpg 是第 T 秒。"
         elif writer == "codex":
             kw = {"images": [p for _, p in imgs[:20]]}
             text += "\n\n## 图片\n附图依次是:" + "、".join(lab for lab, _ in imgs[:20])

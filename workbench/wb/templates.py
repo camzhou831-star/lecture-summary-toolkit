@@ -1,7 +1,7 @@
 """模板:课程总结 / 对标拆稿 / 会议纪要(5 种会议,取自 Meetily)。
 
 模板 id:"course"、"breakdown"、"meeting.<名>"(<名> = templates/meeting/<名>.json)。
-每个模板决定三件事:给 AI 的系统提示、必需的小节标题、核对规则。课程总结沿用原来的 policy.md + check_summary.py;
+每个模板决定三件事:给 AI 的系统提示、必需的小节标题、核对规则。课程总结用 core.md(共用写作规则)+ check_summary.py;
 另外两种用这里的通用核对(必需小节在不在、[MM:SS] 时间戳有没有超出视频或落在没有转写的地方)。
 """
 import glob

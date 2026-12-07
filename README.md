@@ -108,7 +108,7 @@ bash install.sh          # macOS / Linux: install dependencies and link the skil
 bash lsk doctor --video  # check the setup
 ```
 
-On Windows, double-click `install.cmd`. The flow is in [`skills/video-summary/SKILL.md`](skills/video-summary/SKILL.md) and the writing rules in [`policy.md`](skills/video-summary/policy.md), which the workbench uses too.
+On Windows, double-click `install.cmd`. The flow is in [`skills/video-summary/SKILL.md`](skills/video-summary/SKILL.md) the writing rules in [`core.md`](skills/video-summary/core.md) (the workbench uses them too), and per-model notes for Claude Code, Codex and DeepSeek Harness in [`models/`](skills/video-summary/models).
 
 </details>
 

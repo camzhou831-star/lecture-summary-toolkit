@@ -13,7 +13,7 @@ from dataclasses import dataclass
 WB_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))      # workbench/
 TOOLKIT = os.path.dirname(WB_DIR)                                          # 录播课工具仓库根目录
 TOOLS = os.path.join(TOOLKIT, "工具")
-POLICY = os.path.join(TOOLKIT, "skills", "video-summary", "policy.md")
+CORE = os.path.join(TOOLKIT, "skills", "video-summary", "core.md")       # 所有模型共用的写作规则(终端版技能也用)
 TEMPLATES = os.path.join(WB_DIR, "templates")
 DATA = os.environ.get("WORKBENCH_DATA") or os.path.join(WB_DIR, "data")   # 已在 .gitignore,含下载的转写和总结
 CONFIG_FILE = os.environ.get("WORKBENCH_CONFIG") or os.path.join(os.path.expanduser("~"), ".config", "lecture-workbench", "config.json")

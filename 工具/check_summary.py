@@ -11,7 +11,7 @@ ROOT = os.environ.get("COURSE_ROOT") or os.path.dirname(os.path.dirname(os.path.
 MONTHS = {m: i for i, m in enumerate(["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"], 1)}
 TIME_RE = re.compile(r"(\d+):(\d+):(\d+)[,.]\d+\s*-->\s*(\d+):(\d+):(\d+)")
 
-# 英文总结的语言提示(policy.md 第 6 节 Global English 标准;只提示不判失败)
+# 英文总结的语言提示(core.md 第 6 节 Global English 标准;只提示不判失败)
 SPELLING = [("colour", "color"), ("behaviour", "behavior"), ("centre", "center"), ("favour", "favor"), ("modelling", "modeling"),
             ("labelled", "labeled"), ("travelled", "traveled"), ("analyse", "analyze"), ("organis", "organiz"), ("optimis", "optimiz"),
             ("minimis", "minimiz"), ("maximis", "maximiz"), ("normalis", "normaliz"), ("generalis", "generaliz"), ("visualis", "visualiz"),
@@ -36,7 +36,7 @@ def english_lint(lines):
     mixed = [f"{b}/{a}" for b, a in SPELLING if re.search(rf"\b{b}", text) and re.search(rf"\b{a}", text)]
     if mixed: out.append(f"同一篇里英式美式拼写混用(统一成课程材料用的一种): {', '.join(mixed)}")
     tells = [w for w in AI_TELLS if re.search(rf"\b{re.escape(w)}", text)]
-    if tells: out.append(f"AI 套话(policy.md 第 6 节,讲师原话除外): {', '.join(tells)}")
+    if tells: out.append(f"AI 套话(core.md 第 6 节,讲师原话除外): {', '.join(tells)}")
     return out
 
 def srt_spans(path):
@@ -113,7 +113,7 @@ def main():
         for m in re.finditer(r"画面/([^/`)\]]+)/?", l):
             if not os.path.isdir(os.path.join(ROOT, "画面", m[1])): problems.append((ln, f"引用的画面文件夹不存在: 画面/{m[1]}"))
 
-    # 5. 复习卡数量(policy.md 规定 8–15 张,不足 30 分钟的录播不设下限;一行一张,问答卡含 ::,填空卡含 ==…==)
+    # 5. 复习卡数量(core.md 规定 8–15 张,不足 30 分钟的录播不设下限;一行一张,问答卡含 ::,填空卡含 ==…==)
     sec = [i for i, l in enumerate(lines) if H.section_of(l, lang) == "card"]
     if sec:
         body = []

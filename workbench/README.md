@@ -60,8 +60,10 @@
 |---|---|---|
 | 拿文字稿 | B 站:yt-dlp 匿名只下音频 → whisper 转写;YouTube 和其它网页:yt-dlp 先下字幕,没有就下音频 + whisper;本地:字幕直接用,音视频走 whisper | `wb/sources.py`(逻辑复制自拉片流程的 `script_fetch.py`,whisper 改调本仓库 `工具/transcribe.py`,按系统找 whisper-cli,带 VAD) |
 | 整理讲义稿 | `工具/compact.py` 滤幻觉、按分钟合并;`工具/build_bundle.py` 出讲义稿;再把 `[时:分]` 换成 `[分:秒]`(该分钟第一句的开始时间),模型照抄即可 | `wb/pipeline.py` |
-| 写总结 | 系统提示 = `templates/course.md`(网页模式说明)+ `skills/video-summary/policy.md` 原文;交给本机 Claude Code / Codex,或 OpenAI 兼容 API(流式) | `wb/pipeline.py`、`wb/llm.py` |
+| 写总结 | 系统提示 = 这一家的适配说明 + `templates/course.md`(工作台怎么写)+ `skills/video-summary/core.md`(所有模型共用的写作规则);交给本机 Claude Code / Codex / DeepSeek Harness,或 OpenAI 兼容 API(流式) | `wb/pipeline.py`、`wb/llm.py`、`wb/skills.py` |
 | 核对时间戳 | 章节时间线加回跳链接,跑 `工具/check_summary.py`;没过就把报告交回模型改一轮再核 | `wb/pipeline.py` |
+
+**按模型的 Skill**:设置里选哪家写总结,每次调用(写总结、审核、复核、修改、专名核对,以及课件笔记、拆稿、会议、对比、画面拉片)就用哪一家的适配说明,在 `workbench/skills/`:`claude.md`(Claude Code)、`codex.md`(Codex)、`deepseek.md`(DeepSeek Harness 和 API Key 共用,同一批模型)。每份分几段:`head` 放在系统提示最前面(怎么被调用、能不能用工具、输出要求),`see` 是怎么看截图,`tail` / `tail.course` 接在用户消息最后(DeepSeek 写课程总结时把小节骨架放在最后)。系统提示按各家认的方式传:Claude 用 `--system-prompt-file`,Codex 用 `-c developer_instructions=…`,Harness 写进临时目录的 `AGENTS.md`(实测 Harness 当系统级说明读)。所有模型共用的写作规则只有 `skills/video-summary/core.md` 一份,终端版技能也用它;终端版各模型的用法在 `skills/video-summary/models/`。
 
 每个任务的文件在 `workbench/data/tasks/<id>/`(目录结构同录播课工具的 `COURSE_ROOT`:`课程视频/` 放 srt 和讲义稿,`总结/` 放总结),任务表是 `workbench/data/workbench.db`。`data/` 已在 `.gitignore`,不会进仓库。
 
@@ -69,7 +71,7 @@
 
 | 模板 | 给 AI 的输入 | AI 写什么 | 程序做什么 | 核对 |
 |---|---|---|---|---|
-| 课程总结 `course` | 按分钟合并的讲义稿 `[MM:SS]` | 七节固定结构(`policy.md`) | 章节时间线加回跳链接 | `工具/check_summary.py` |
+| 课程总结 `course` | 按分钟合并的讲义稿 `[MM:SS]` | 七节固定结构(`core.md`) | 章节时间线加回跳链接 | `工具/check_summary.py` |
 | 画面拉片 `shots` | 下载完整视频(720p 以内)或本地视频 | 看图逐镜头登记(底、景别、类型、持续在动、主体占比、屏上文字、转场)、前 5 秒逐 0.5 秒、3–5 条镜头规格初稿 | `wb/shots.py`:接触表(每秒 2 帧)、切镜 / 换底 / 静止机测(口径照 creator-pipeline 的 `shotlib/rhythm.py`)、每个镜头的进场动效逐帧量(30fps 包围盒,量不了标「估」);`wb/shotflow.py` 拼报告 + 人工镜头表 CSV | 每个镜头都要登记 |
 | 对标拆稿 `breakdown` | 逐句表(长段按句号、逗号切开,时间按字数分,约 ±1 秒) | 分段 JSON(10 个作用词、新信息点)+ 逐段要点、可学的写法、收藏点与借鉴边界 | 开头 / 结尾 15 秒原文、分段表、全片指标(`wb/breakdown.py`,口径照拉片流程的 `srt_stats.py`);标题块里的播放、点赞、评论和"大爆款 / 小爆款"门槛 | 分段要从第 1 句连到最后一句;必需小节;时间戳 |
 | 会议纪要 `meeting.<类型>` | 讲义稿 `[MM:SS]` | 按会议模板逐节填写,引用处照抄时间戳 | — | 必需小节;时间戳 |

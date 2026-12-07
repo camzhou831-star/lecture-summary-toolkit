@@ -19,7 +19,7 @@ description: 自动总结长视频内容。输入本地视频/音频文件路径
 - `工具/transcribe.sh` / `compact.py` / `extract_frames.sh` / `dedup_frames.py` / `ocr_frames.py` / `build_bundle.py` — prepare.sh 内部调用的各步骤,可单独跑
 - `工具/check_summary.py` — 总结写完后的校验(时间戳越界/落在静音段、截图引用、必需小节、复习卡 8–15 张、标题日期)
 - `工具/review_pack.py <总结>` — 审核前准备审核包(见 `review.md`)
-- `工具/headings.py` — 中英两套小节标题与文件名约定(检查脚本共用;英文标题必须与 `policy.md` 表格一字不差)
+- `工具/headings.py` — 中英两套小节标题与文件名约定(检查脚本共用;英文标题必须与 `core.md` 表格一字不差)
 - `工具/add_links.py` — 给章节时间线加可点击回跳录播的链接
 - `工具/exam_bank.py <单元代码>` — 跨周考点库:把该单元所有总结的 🎯 考点信号、课程通知、考核说明、复习卡汇总成 `总结/<单元>/考点库.md`(+ `.json`),Quiz/期中前出模拟题的唯一素材
 - `glossary/<课程号>.txt`(在课程目录里,不在工具仓库)— 转写术语表,按视频文件名前缀自动选用;新课程新建一份
@@ -55,13 +55,17 @@ description: 自动总结长视频内容。输入本地视频/音频文件路径
    - 抓帧默认每 12 秒采样 + 去重 + OCR 三层合并(相邻同页、动画被包含、整节课同页/同画面只留一次),2 小时课约 100 帧;`FRAME_MODE=20s` 可再减少。已有 srt 跳过转写、已有帧跳过抓帧,其余步骤每次重跑(几秒);`FORCE=1` 全部重做;`NO_VAD=1` 关静音检测(极少需要)。
    - 产物里最重要的是 **`课程视频/<视频名>.grounded.md`**(讲义稿):逐分钟转写 `[HH:MM]`(时:分),中间插入该分钟出现的幻灯片 OCR 文本、课件页码(`p12/20`)与截图文件名,并标出无语音空档。
 
-3. **写总结**:**先读 `$TOOLKIT/skills/video-summary/policy.md`(唯一写作规则),严格按它执行**:输入与安全、写作过程(页→节映射、图片页看图)、输出语言(中文 `<名>.md` / 英文 `<名>.en.md`)、固定七节结构、grounding、考试信息、技术核查、文风。保存路径用 `prepare.sh` 最后一行打印的路径。
+3. **写总结**:按顺序读三份说明,严格执行:
+   - `$TOOLKIT/skills/video-summary/core.md` — 总结写成什么样(结构、时间戳与出处、考试信息、技术核查、文风),所有模型共用;
+   - `$TOOLKIT/skills/video-summary/policy.md` — 终端流程(读哪些文件、页→节映射、看图、存放路径和标题、输出语言);
+   - `$TOOLKIT/skills/video-summary/models/<你的模型>.md` — 你是 Claude Code 读 `claude.md`,Codex 读 `codex.md`,DeepSeek Harness 读 `deepseek.md`(怎么读长文件、怎么看图、怎么审核)。
+   保存路径用 `prepare.sh` 最后一行打印的路径。
 
 4. **收尾(必做)**
    ```bash
    bash "$TOOLKIT/lsk" finish "<COURSE_ROOT>/总结/<单元>/<名>.md"     # = add_links + check_summary + exam_bank
    ```
-   - **考试信息交给用户确认**:总结里有考试信息(范围、题型、分值、扣分加分、截止日、考核安排)时,交付前按 `policy.md` 第 4 节逐条列给用户并注明来源,来源说法不一致的问用户以哪个为准。
+   - **考试信息交给用户确认**:总结里有考试信息(范围、题型、分值、扣分加分、截止日、考核安排)时,交付前按 `policy.md` 第 3 节逐条列给用户并注明来源,来源说法不一致的问用户以哪个为准。
    - `check_summary.py` 报的每一条 ❌ 都要处理(改时间戳、补小节、修引用)后再交付;⚠️ 是提醒。它不检查内容正确性,通过后在回复里如实说明"格式与时间戳校验通过"。
    - `exam_bank.py` 把本周的 🎯 考点、通知、复习卡并进该单元的 `考点库.md`(整份重生成,不要手改);它提示"没有任何 🎯 标记"时回头检查是否漏标了老师明说的考点。用户要出模拟题/复习时,读考点库而不是逐份翻总结。
 
@@ -72,4 +76,4 @@ description: 自动总结长视频内容。输入本地视频/音频文件路径
 - 转写、OCR 全部本地运行;写总结和审核时,讲义稿会发给你正在使用的模型服务。
 - 音频文件(mp3/m4a/wav)同样支持,只是没有抓帧和 OCR。
 - 如果用户只要文字稿不要总结,直接给 `.txt` 或 `.compact.txt` 路径即可。
-- 本技能对 Claude Code 与 Codex CLI 通用(两者的 SKILL.md 格式相同);改流程只改本文件;写作规则只改 `policy.md`,审核规则只改 `review.md`。
+- 本技能对 Claude Code、Codex CLI、DeepSeek Harness 通用(SKILL.md 格式相同),各模型的差异写在 `models/`。改流程只改本文件;写作规则只改 `core.md`(总结工作台也用它),终端流程只改 `policy.md`,审核规则只改 `review.md`。

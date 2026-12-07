@@ -108,7 +108,7 @@ bash install.sh          # macOS / Linux：装依赖，并把技能链接到 Cla
 bash lsk doctor --video  # 检查环境
 ```
 
-Windows 双击 `install.cmd`。流程见 [`skills/video-summary/SKILL.md`](skills/video-summary/SKILL.md)，写作规则在 [`policy.md`](skills/video-summary/policy.md)（工作台用的也是这一份）。
+Windows 双击 `install.cmd`。流程见 [`skills/video-summary/SKILL.md`](skills/video-summary/SKILL.md)，写作规则在 [`core.md`](skills/video-summary/core.md)（工作台用的也是这一份），Claude Code、Codex、DeepSeek Harness 各自的用法在 [`models/`](skills/video-summary/models)。
 
 </details>
 

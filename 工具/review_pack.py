@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""给一份录播总结准备审核包:把讲义稿、srt、总结、policy.md、review.md 和需要看的截图复制到新建的临时目录,审核方只拿到这个目录。
+"""给一份录播总结准备审核包:把讲义稿、srt、总结、core.md、policy.md、review.md 和需要看的截图复制到新建的临时目录,审核方只拿到这个目录。
 用法: review_pack.py <总结.md> [--grounded <讲义稿>] [--srt <字幕>] [--frames-dir <画面目录>] [--out <目录>]
   默认在 <COURSE_ROOT>/课程视频/ 里按总结文件名找 <名>.grounded.md 和 <名>.srt,截图在 <COURSE_ROOT>/画面/<名>/
   截图只带两类:总结里引用的,讲义稿里标了 ⚠️(文字少 / 必须看图)的;放在审核包的 画面/ 下
@@ -34,7 +34,7 @@ def main():
     shutil.copyfile(a.summary, os.path.join(out, "summary.md"))
     shutil.copyfile(grounded, os.path.join(out, "grounded.md"))
     if os.path.isfile(srt): shutil.copyfile(srt, os.path.join(out, "transcript.srt"))
-    for f in ("policy.md", "review.md"): shutil.copyfile(os.path.join(SKILL_DIR, f), os.path.join(out, f))
+    for f in ("core.md", "policy.md", "review.md"): shutil.copyfile(os.path.join(SKILL_DIR, f), os.path.join(out, f))
     frames_dir = a.frames_dir or os.path.join(ROOT, "画面", name)
     copied, missing = 0, []
     for f in frames_to_copy(open(a.summary, encoding="utf-8").read(), open(grounded, encoding="utf-8").read()):

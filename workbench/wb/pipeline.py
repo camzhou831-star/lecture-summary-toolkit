@@ -10,7 +10,7 @@ import subprocess
 import sys
 import time
 
-from . import account, breakdown, cancel, config, db, heavy, llm, materials, names, review, slidenotes, sources, templates
+from . import account, breakdown, cancel, config, db, heavy, llm, materials, names, review, skills, slidenotes, sources, templates
 
 sys.path.insert(0, config.TOOLS)
 import headings as H  # noqa: E402  录播课工具的小节标题约定
@@ -90,25 +90,23 @@ def prepare(task, srt, meta, log):
 
 # ---------- 写总结 ----------
 RULES = {
-    "none": "没有课件和画面。policy.md 里看图、截图引用、课件页码、`画面/` 文件夹、`course_meta.py`、`prepare.sh`、`add_links.py`、"
-            "`check_summary.py`、`exam_bank.py` 的要求一律跳过;来源标注只用 `[录播 MM:SS]`(英文 `[Recording MM:SS]`)。不要写截图文件名。",
+    "none": "只有讲义稿,没有课件和画面。出处只写 `[录播 MM:SS]`(英文 `[Recording MM:SS]`),不写课件页码和截图文件名。",
     "slides": "用户消息里附了本讲课件的逐页文字(每页以 `[课件 pN/M]` 开头)。讲义稿里没有画面,讲师讲到哪一页要靠内容对:能明确对上的写 `[课件 pN]`"
-              "(英文 `[Slide pN]`),对不上的不写页码。课件上有、讲师没讲的内容不要写成讲过;课件原文用来核对术语、数值、年份和讲师口误。"
-              "看图、截图引用、`画面/` 文件夹和各个工具脚本的要求跳过。",
-    "frames": "讲义稿里插入了画面文字(OCR)、页码 `pN/M` 和截图文件名(如 `t01234s.jpg`)。按 policy.md 写页码;没有页码时用截图文件名 `[课件 t01234s.jpg]`,"
-              "截图文件名只能照抄讲义稿里出现过的。你看不到图:讲义稿标了文字少的页,不要猜图里的内容。各个工具脚本的要求跳过。",
+              "(英文 `[Slide pN]`),对不上的不写页码。课件上有、讲师没讲的内容不要写成讲过;课件原文用来核对术语、数值、年份和讲师口误。",
+    "frames": "讲义稿里插入了画面文字(OCR)、页码 `pN/M` 和截图文件名(如 `t01234s.jpg`)。有页码时写 `[课件 pN]`;没有页码时用截图文件名 `[课件 t01234s.jpg]`,"
+              "截图文件名只能照抄讲义稿里出现过的。{see}",
 }
-
-
-SEE = ("**你可以看截图**:用读文件 / 看图的工具打开 `{dir}/<文件名>`(讲义稿里 📄 行写的文件名,文件名即秒数)。"
+NO_SEE = "你看不到截图:讲义稿标了文字少的页,不要猜图里的内容。"
+SEE = ("**你可以看截图**:{how}讲义稿 📄 行写的文件名就是秒数。"
        "这几类一定要打开看,把图上的文字、数值、表格写进总结:讲义稿标了「⚠️文字少,建议看图」的;OCR 明显是乱码的;"
        "投屏的文档(评分细则、作业要求、课程通知、Unit Outline)、表格、图表、代码。其余不用逐张看,总共不超过 40 张。"
-       "图上看到的内容照常标来源 `[课件 t01234s.jpg]` / `[课件 pN]`。")
+       "图上看到的内容照常标出处 `[课件 t01234s.jpg]` / `[课件 pN]`。")
 
 
-def materials_rule(has_slides, has_frames, see_dir=None):
+def materials_rule(has_slides, has_frames, see_how=None):
+    """see_how:这一家怎么看截图(skills.see 给的一句话);None = 看不了图"""
     if has_frames:
-        frames = RULES["frames"].replace("你看不到图:讲义稿标了文字少的页,不要猜图里的内容。", SEE.format(dir=see_dir)) if see_dir else RULES["frames"]
+        frames = RULES["frames"].format(see=SEE.format(how=see_how) if see_how else NO_SEE)
         return frames + (" 另外附了课件逐页文字(每页以 `[课件 pN/M]` 开头),用来核对术语、数值、年份和讲师口误。" if has_slides else "")
     return RULES["slides"] if has_slides else RULES["none"]
 
@@ -121,8 +119,7 @@ def course_prompt(out_lang, rule=None):
     tpl = open(os.path.join(config.TEMPLATES, "course.md"), encoding="utf-8").read().replace("{materials_rule}", rule or RULES["none"])
     hint = ("中文总结:" if out_lang == "zh" else "英文总结 English summary: ") + " / ".join(
         H.heading(k, out_lang)[3:] for k in ("notice", "oneliner", "key", "timeline", "signal", "card"))
-    policy = open(config.POLICY, encoding="utf-8").read()
-    return tpl.replace("{lang_hint}", hint) + "\n\n---\n\n" + policy
+    return tpl.replace("{lang_hint}", hint) + "\n\n---\n\n" + skills.core()
 
 
 def user_prompt(task, meta, transcript, slides=""):
@@ -340,7 +337,7 @@ def run_task(task_id):
         wkw = {"images_dir": see_dir} if see_dir else {}
         if see_dir:
             log(f"== 写总结的 {llm.PROVIDERS[writer]['name']} 可以打开截图看图")
-        rule = materials_rule(bool(slides), has_frames, see_dir) if is_course else None
+        rule = materials_rule(bool(slides), has_frames, skills.see(writer, see_dir) if see_dir else None) if is_course else None
         sysp = slidenotes.system_prompt(task["out_lang"]) if only_slides else system_prompt(task["out_lang"], task["template"], rule)
         user_content = user_prompt(task, meta, transcript, slides)
         if page_imgs:          # 课件里以图为主的页:能看图的写作方看图写「图示解读」
@@ -348,7 +345,7 @@ def run_task(task_id):
             plist = "、".join(dict.fromkeys(f"p{n}" for n, _ in page_imgs))
             if writer in ("claude", "harness"):
                 wkw = {"images_dir": pdir}
-                sysp += "\n\n" + slidenotes.SEE_PAGES.format(pages=plist, how=slidenotes.HOW_OPEN.format(dir=pdir))
+                sysp += "\n\n" + slidenotes.SEE_PAGES.format(pages=plist, how=skills.see(writer, pdir) + slidenotes.PAGE_NAMES)
             elif writer == "codex":
                 wkw = {"images": [p for _, p in page_imgs]}
                 sysp += "\n\n" + slidenotes.SEE_PAGES.format(pages=plist, how=slidenotes.HOW_ATTACHED)
@@ -361,6 +358,9 @@ def run_task(task_id):
                 page_imgs = []
             if page_imgs:
                 log(f"== 写笔记的模型会看 {len(page_imgs)} 张课件图片")
+        if is_course and not only_slides and isinstance(user_content, str):     # DeepSeek:输出骨架放在消息最后(见 workbench/skills/deepseek.md)
+            user_content += skills.tail(writer, "course", headings="\n".join(
+                f"  `{H.heading(k, task['out_lang'])}`" for k in ("notice", "oneliner", "key", "timeline", "signal", "card")))
         messages = [{"role": "system", "content": sysp},
                     {"role": "user", "content": user_content}]
 
@@ -561,7 +561,7 @@ def run_task(task_id):
                 md = open(out, encoding="utf-8").read()
                 db.update(task_id, message=f"审核内容第 {n} 轮({who})…")
                 try:
-                    text = ask(review.messages(mats, md, lang, settled, see=fdir if who == "claude" else None, kind=rv_kind), f"第{n}轮审核",
+                    text = ask(review.messages(mats, md, lang, settled, see=fdir if who in ("claude", "codex") else None, kind=rv_kind, provider=who), f"第{n}轮审核",
                                **{"max_tokens": 6000, "temperature": 0, "provider": who, **rkw(who, md, strong=not (quick or who == "harness"))})
                     issues = review.parse(text)
                 except (llm.LLMError, review.ReviewError) as e:
@@ -578,7 +578,7 @@ def run_task(task_id):
                         cancel.bind(task_id)        # 复核在另开的线程里跑:也算这个任务的,停止时一起结束
                         prov, temp = pt
                         try:
-                            return review.parse_votes(ask(review.judge_messages(mats, md, bad, lang, see=fdir if prov == "claude" else None), f"第{n}轮复核",
+                            return review.parse_votes(ask(review.judge_messages(mats, md, bad, lang, see=fdir if prov in ("claude", "codex") else None, provider=prov), f"第{n}轮复核",
                                                           **{"max_tokens": 3000, "temperature": temp, "provider": prov, **rkw(prov, md)}), len(bad))
                         except llm.LLMError as e:
                             log(f"⚠️ 复核没做成({prov}): {e}")

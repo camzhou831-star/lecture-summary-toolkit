@@ -197,7 +197,9 @@ def test_link_timeline_only_in_timeline(env):
 
 def test_system_prompt_contains_policy_and_headings(env):
     sp = env["pipeline"].system_prompt("en")
-    assert "Review Cards" in sp and "写作规则(policy.md)" in sp and "{lang_hint}" not in sp
+    assert "Review Cards" in sp and "核心写作规则(core.md)" in sp and "{lang_hint}" not in sp
+    for agent_only in ("course_meta.py", "prepare.sh", "check_summary.py", "一律跳过", "policy.md"):    # 终端版流程不进工作台提示
+        assert agent_only not in sp, agent_only
 
 
 def test_duration_not_written_as_timestamp(env):
@@ -774,7 +776,7 @@ def test_claude_writer_can_open_screenshots(env, monkeypatch):
             return '{"fixes": [], "unsure": []}', {"model": "fake", "usage": None, "finish_reason": "stop"}
         if ("课程总结的审核员" in sysm or "抽查复核员" in sysm):
             return '{"verdict": "通过", "issues": []}', {"model": "fake", "usage": None, "finish_reason": "stop"}
-        assert "看图的工具打开" in sysm and fdir in sysm
+        assert "Read 工具打开" in sysm and fdir in sysm
         return cited, {"model": "fake", "usage": None, "finish_reason": "stop"}
     monkeypatch.setattr(llm, "chat", fake_chat)
     monkeypatch.setattr(llm, "resolve", lambda provider=None: "claude")
@@ -812,14 +814,16 @@ def test_harness_provider(env, monkeypatch, tmp_path):
     seen = {}
 
     def fake_run(cmd, stdin_text, timeout, cwd, check=True):
-        seen.update(cmd=cmd, stdin=stdin_text, patch=open(cmd[cmd.index("--patch") + 1], encoding="utf-8").read())
+        seen.update(cmd=cmd, stdin=stdin_text, patch=open(cmd[cmd.index("--patch") + 1], encoding="utf-8").read(),
+                    agents=open(os.path.join(cwd, "AGENTS.md"), encoding="utf-8").read())
         return ('{"type":"session"}\n{"type":"status","phase":"step_end","usage":{"inputTokens":10,"outputTokens":3}}\n'
                 '{"type":"final","reason":{"kind":"completed"},"text":"  总结正文\\n"}\n')
     monkeypatch.setattr(llm, "_run", fake_run)
     text, info = llm.chat([{"role": "system", "content": "S"}, {"role": "user", "content": "U"}], provider="harness")
     assert text == "总结正文" and info["model"] == "harness · deepseek-flash"
     assert seen["cmd"][0] == str(dsh) and seen["cmd"][1] == "headless" and "read-only" in seen["cmd"] and seen["cmd"][-1] == "-"
-    assert "provider: deepseek-account" in seen["patch"] and "model: deepseek-flash" in seen["patch"] and seen["stdin"].startswith("S")
+    assert "provider: deepseek-account" in seen["patch"] and "model: deepseek-flash" in seen["patch"]
+    assert seen["stdin"].startswith("U\n\n(按上面说明") and seen["agents"].endswith("S") and "不要调用工具" in seen["agents"]     # 系统提示(含 DeepSeek 适配)进 AGENTS.md
     llm.chat([{"role": "user", "content": "U"}], provider="harness", model="deepseek-v4-pro")
     assert "model: deepseek-v4-pro" in seen["patch"]
 
@@ -1595,3 +1599,40 @@ def test_resumed_or_retried_task_says_so_in_log(env):
         db.update(tid2, status="failed")
         c.post(f"/api/tasks/{tid2}/retry")
         assert "重跑" not in db.get(tid2)["log"]
+
+
+def test_each_model_gets_its_own_skill(env):
+    """设置里选哪家,就用哪家的适配说明:Claude / Codex / DeepSeek(Harness 和 API Key 同一份);共用规则只有 core.md 一份"""
+    from wb import skills
+    msgs = [{"role": "system", "content": "SYS"}, {"role": "user", "content": "USER"}]
+    heads = {p: skills.with_head(msgs, p)[0]["content"] for p in ("claude", "codex", "harness", "api")}
+    assert "Read 工具" in heads["claude"] and "codex exec" in heads["codex"] and "不要调用工具" in heads["harness"]
+    assert heads["harness"] == heads["api"] and len({heads["claude"], heads["codex"], heads["harness"]}) == 3
+    assert all(h.endswith("SYS") for h in heads.values())
+    assert skills.with_head(skills.with_head(msgs, "codex"), "codex") == skills.with_head(msgs, "codex")   # 不会重复加
+    assert skills.with_head(msgs, "api")[1]["content"].startswith("USER\n\n(按上面说明")                   # DeepSeek 结尾提醒
+    assert skills.with_head(msgs, "claude")[1]["content"] == "USER"
+    assert "Read 工具" in skills.see("claude", "/d") and "/d" in skills.see("harness", "/d") and "附在消息后面" in skills.see("codex", "/d")
+    assert "小节标题一字不差" in skills.tail("api", "course", headings="  `## x`") and skills.tail("claude", "course", headings="x") == ""
+    core = skills.core()
+    assert core.startswith("# 核心写作规则") and "终端版见" not in core and "## 4. 考试信息" in core
+
+
+def test_codex_instructions_go_in_developer_slot(env, monkeypatch):
+    """Codex:系统提示走 -c developer_instructions(TOML 字符串),标准输入只放资料;Windows 上太长就退回拼进标准输入"""
+    import json as js
+    llm = env["llm"]
+    seen = {}
+
+    def fake_run(cmd, stdin_text, timeout, cwd, check=True):
+        seen.update(cmd=cmd, stdin=stdin_text)
+        open(cmd[cmd.index("-o") + 1], "w", encoding="utf-8").write("结果")
+        return ""
+    monkeypatch.setattr(llm, "_run", fake_run)
+    sysm = '含 "引号"、反斜杠 \\ 和\n换行'
+    assert llm.chat([{"role": "system", "content": sysm}, {"role": "user", "content": "资料"}], provider="codex")[0] == "结果"
+    arg = seen["cmd"][seen["cmd"].index("-c") + 1]
+    assert arg.startswith("developer_instructions=") and js.loads(arg.split("=", 1)[1]).endswith(sysm)
+    assert seen["stdin"] == "资料"
+    monkeypatch.setattr(llm.os, "name", "nt")
+    assert llm.codex_instructions("长" * 8000) is None and llm.codex_instructions("短") is not None

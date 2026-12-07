@@ -19,7 +19,7 @@ echo "== 2/3 模型(whisper large-v3-turbo ≈1.6GB + Silero VAD ≈1MB,首次�
 mkdir -p "$HOME/.local/share/whisper-models"
 [ -f "$HOME/.local/share/whisper-models/ggml-large-v3-turbo.bin" ] && echo "   whisper 模型已存在" || echo "   首次运行 transcribe.sh 时自动下载"
 echo "== 3/3 技能 → Claude Code 与 Codex CLI(符号链接,更新仓库即同步;仓库移动后重跑本脚本)"
-# Codex 新版文档的用户技能目录是 ~/.agents/skills,旧版是 ~/.codex/skills,两个都链
+# Codex 新版文档的用户技能目录是 ~/.agents/skills,旧版是 ~/.codex/skills,两个都链;DeepSeek Harness 也读 ~/.agents/skills
 for dir in "$HOME/.claude/skills" "$HOME/.codex/skills" "$HOME/.agents/skills"; do
   mkdir -p "$dir"
   if [ -e "$dir/video-summary" ] && [ ! -L "$dir/video-summary" ]; then
