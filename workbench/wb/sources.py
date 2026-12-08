@@ -206,6 +206,7 @@ def save_meta(info_path, meta_path):
 
 
 WHISPER_HOW = "whisper large-v3-turbo 转写,时间精度约 ±0.5 秒,同音错字未校"
+SENSEVOICE_HOW = "SenseVoice 中文快速转写,时间精度约 ±0.3 秒,同音错字和中文里夹的英文词未校"
 CLOUD_HOW = "阿里云百炼 paraformer-v2 方言识别,时间精度约 ±0.5 秒,同音错字未校"
 
 
@@ -214,7 +215,8 @@ def asr_how(lang):
 
 
 def transcribe(media, base, lang, log):
-    """语音转文字:产出 <base>.srt。选了「方言」走阿里云百炼(cloud_asr.py),否则调录播课工具的 transcribe.py(本机 whisper)"""
+    """语音转文字:产出 <base>.srt,返回文字稿来源说明。选了「方言」走阿里云百炼(cloud_asr.py),
+    否则调录播课工具的 transcribe.py(本机 whisper;设置里选了「中文快速转写」时中文用 SenseVoice,失败自动回到 whisper)"""
     if lang == "dialect":
         from . import cloud_asr
         need("ffmpeg")
@@ -222,13 +224,14 @@ def transcribe(media, base, lang, log):
             cloud_asr.transcribe(media, base, log)
         except cloud_asr.CloudASRError as e:
             raise SourceError(str(e)) from e
-        return
+        return CLOUD_HOW
     need("ffmpeg")
     need("whisper-cli")
     code, tail = run([sys.executable, os.path.join(config.TOOLS, "transcribe.py"), media, lang], log, timeout=4 * 3600,
-                     env={"OUT_BASE": base})
+                     env={"OUT_BASE": base, "ASR_ENGINE": config.asr_engine()})
     if code or not os.path.exists(base + ".srt"):
         raise SourceError("转写失败:" + failure_line(tail))
+    return SENSEVOICE_HOW if "== 转写引擎: sensevoice" in tail else WHISPER_HOW
 
 
 def failure_line(tail):
@@ -263,9 +266,9 @@ def fetch(task, root, log):
             why = "B 站 CDN 拒绝了下载(HTTP 567,见 yt-dlp issue #17847)" if "567" in tail else "B 站音频没下载下来(可能限流、需要登录或是付费视频)"
             raise SourceError(why + "。可以自己下载后选文件。\n" + tail[-300:])
         meta = save_meta(os.path.join(vdir, "src.info.json"), meta_path)
-        transcribe(src[0], base, "zh" if lang == "auto" else lang, log)
+        asr = transcribe(src[0], base, "zh" if lang == "auto" else lang, log)
         os.remove(src[0])
-        how = "yt-dlp 匿名音频 + " + asr_how(lang)
+        how = "yt-dlp 匿名音频 + " + asr
     elif kind == "youtube":
         need("yt-dlp")
         sub = "en" if lang == "auto" else "zh" if lang == "dialect" else lang
@@ -281,9 +284,9 @@ def fetch(task, root, log):
             src = [f for f in glob.glob(os.path.join(vdir, "src.*")) if not f.endswith((".json", ".vtt"))]
             if not src:
                 raise SourceError("YouTube 字幕和音频都没拿到(可能限流或需要登录)。可以自己下载后把文件拖进来。\n" + tail[-300:])
-            transcribe(src[0], base, "auto" if lang == "auto" else lang, log)
+            asr = transcribe(src[0], base, "auto" if lang == "auto" else lang, log)
             os.remove(src[0])
-            how = "yt-dlp 音频 + " + asr_how(lang)
+            how = "yt-dlp 音频 + " + asr
         for v in vtts:
             os.remove(v)
     elif kind == "web":
@@ -308,9 +311,9 @@ def fetch(task, root, log):
             src = [f for f in glob.glob(os.path.join(vdir, "src.*")) if not f.endswith((".json", ".vtt", ".part"))]
             if not src:
                 raise SourceError("音频没下载下来。" + LOGIN_HINT + "\n" + tail[-300:])
-            transcribe(src[0], base, lang, log)
+            asr = transcribe(src[0], base, lang, log)
             os.remove(src[0])
-            how = f"yt-dlp 下 {meta['site']} 音频 + " + asr_how(lang)
+            how = f"yt-dlp 下 {meta['site']} 音频 + " + asr
         for v in vtts:
             os.remove(v)
     elif kind == "local":
@@ -330,8 +333,8 @@ def fetch(task, root, log):
                 how = f"视频旁边的同名字幕 {os.path.basename(side)}"
                 log(f"== 用视频旁边的同名字幕 {os.path.basename(side)},不再转写")
             else:
-                transcribe(source, base, lang, log)
-                how = "本地文件 + " + asr_how(lang)
+                asr = transcribe(source, base, lang, log)
+                how = "本地文件 + " + asr
             meta["duration"] = media_duration(source)
         with open(meta_path, "w", encoding="utf-8") as f:
             json.dump(meta, f, ensure_ascii=False, indent=1)

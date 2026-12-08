@@ -254,6 +254,29 @@ def download_hf(url, dest, label=None):
 MODEL_SIZES = {"ggml-large-v3-turbo.bin": 1624555275, "ggml-large-v3-turbo-q5_0.bin": 574041195, "ggml-base.bin": 147951465,
                "ggml-tiny.en.bin": 77704715, VAD_NAME: 885098}      # 已知模型的字节数:用来发现没下完整的文件
 
+# SenseVoice(可选的中文快速转写,见 sensevoice.py):程序随代码放在 工具/sensevoice-bin/<平台>/(静态编译,来历见那里的 README),模型首次使用时下载
+SV_NAME = "sense-voice-small-q8_0.gguf"
+SV_URL = "https://huggingface.co/lovemefan/sense-voice-gguf/resolve/main/" + SV_NAME
+MODEL_SIZES[SV_NAME] = 291985952
+SV_PLATFORMS = {("win32", "AMD64"): ("windows-x64", "sense-voice-main.exe"), ("darwin", "arm64"): ("macos-arm64", "sense-voice-main")}
+
+def sensevoice_cli():
+    """这台电脑能用的 sense-voice-main 路径;没有对应平台的程序时返回 None(Linux、Intel Mac 只能用 whisper)"""
+    import platform
+    plat = SV_PLATFORMS.get((sys.platform, platform.machine()))
+    if not plat: return None
+    cli = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sensevoice-bin", plat[0], plat[1])   # 不放 vendor/:工作台自动更新不动 vendor/
+    if not os.path.isfile(cli): return None
+    if not WINDOWS:
+        try:
+            os.chmod(cli, 0o755)          # 解压 / 更新后可能丢了执行权限
+            subprocess.run(["xattr", "-d", "com.apple.quarantine", cli], capture_output=True)   # 下载的 zip 解压出来带隔离标记,没签名的程序会被拦
+        except OSError: pass
+    return cli
+
+def ensure_sensevoice_model():
+    return _ensure(os.path.join(MODEL_DIR, SV_NAME), SV_URL, "首次使用,下载 SenseVoice 模型(约 280 MB)...")
+
 def model_problem(path):
     """模型文件有问题就返回原因(文件头不是 ggml、大小不对),没问题返回 None。
     下载中途断开、镜像返回了网页时,文件存在但 whisper 读不了,报 failed to initialize whisper context(退出码 3)"""
@@ -261,7 +284,7 @@ def model_problem(path):
         size = os.path.getsize(path)
         with open(path, "rb") as f: head = f.read(4)
     except OSError as e: return f"读不了({e})"
-    if head != b"lmgg": return f"文件头不对,不是 whisper 模型(可能下成了网页,{size} 字节)"
+    if head != (b"GGUF" if path.endswith(".gguf") else b"lmgg"): return f"文件头不对,不是模型文件(可能下成了网页,{size} 字节)"
     want = MODEL_SIZES.get(os.path.basename(path))
     if want and size != want: return f"大小不对({size >> 20} MB,应为 {want >> 20} MB),多半是没下完整"
     return None

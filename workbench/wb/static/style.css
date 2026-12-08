@@ -705,3 +705,8 @@ a.ts:active { transform: scale(.95); }
 .reader img { max-width: 100%; border-radius: 6px; }
 .reader td img { width: 132px; max-width: none; display: block; }
 #dl-pop { left: 0; right: auto; width: min(340px, 86vw); }
+/* 转写方式:单选在左,名称和说明在右 */
+.asr-opts { display: grid; gap: 12px; }
+.asr-opts label { display: flex; align-items: flex-start; gap: 10px; margin: 0; cursor: pointer; }
+.asr-opts input { margin-top: 3px; flex: none; }
+.asr-opts label:has(input:disabled) { opacity: .55; cursor: not-allowed; }

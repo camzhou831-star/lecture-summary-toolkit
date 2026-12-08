@@ -1079,6 +1079,19 @@ function drawDialectCard(c) {
   };
   if ($("#dia-clear")) $("#dia-clear").onclick = async () => { await send(""); toast(t("key_cleared")); };
 }
+function drawAsrCard(c) {
+  const box = $("#set-asr"); if (!box) return;
+  const cur = c.asr_engine || "whisper", ok = !!c.sensevoice_ok;
+  box.innerHTML = `<div class="asr-opts">${["whisper", "sensevoice"].map((k) => `<label>
+      <input type="radio" name="asr" value="${k}" ${k === cur ? "checked" : ""} ${k === "sensevoice" && !ok ? "disabled" : ""}>
+      <span><b>${t("asr_" + k)}</b><br><span class="muted small">${t("asr_" + k + "_note")}</span></span></label>`).join("")}</div>
+    ${ok ? "" : `<p class="muted small" style="margin:10px 0 0">${t("asr_unsupported")}</p>`}`;
+  box.querySelectorAll("input[name=asr]").forEach((r) => r.onchange = async (e) => {
+    try { cfg = Object.assign(cfg || {}, await api("/api/config/asr", { method: "POST",
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ engine: e.target.value }) })); toast(t("saved")); }
+    catch (err) { toast(trServer(err.message), 5000); drawAsrCard(cfg); }
+  });
+}
 function drawParallelCard(c) {
   const box = $("#set-parallel"); if (!box) return;
   const n = c.parallel_tasks || 2;
@@ -1091,7 +1104,7 @@ function drawParallelCard(c) {
 async function drawUpdateCard() {
   const box = $("#set-update"); if (!box) return;
   const c = cfg || await api("/api/config"), info = updInfo;
-  drawParallelCard(c); drawDialectCard(c);
+  drawParallelCard(c); drawDialectCard(c); drawAsrCard(c);
   const st = !info ? "" : info.error ? t("upd_unreach") : info.off ? "" : info.newer ? t("upd_new", { v: esc(info.latest) }) : t("upd_latest");
   box.innerHTML = `<div class="upd-line"><span>${t("upd_cur", { v: esc(c.version || "?") })}</span><span class="muted">${st}</span>
       <button type="button" class="btn btn-ghost btn-sm" id="upd-check">${t("upd_check")}</button>

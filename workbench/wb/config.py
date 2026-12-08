@@ -92,6 +92,15 @@ def quick_review_minutes():
         return 20.0
 
 
+ASR_ENGINES = ("whisper", "sensevoice")
+
+
+def asr_engine():
+    """本机转写用哪个:whisper(默认,准、支持术语表)或 sensevoice(中文快速转写,没有独显的电脑上快 5–16 倍;只对中文 / 粤语生效)"""
+    v = os.environ.get("WORKBENCH_ASR_ENGINE") or _file_config().get("asr_engine") or "whisper"
+    return v if v in ASR_ENGINES else "whisper"
+
+
 BROWSERS = ("chrome", "safari", "firefox", "edge", "brave", "arc")
 
 

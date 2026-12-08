@@ -1708,3 +1708,47 @@ def test_codex_writer_gets_contact_sheets(env, monkeypatch):
     sysm, k = seen[0]
     assert k["images"] == [os.path.join(fdir, "接触表", "sheet01.jpg")] and os.path.isfile(k["images"][0])
     assert "总览图已经附在用户消息后面" in sysm
+
+
+# ---------- 中文快速转写(SenseVoice) ----------
+def _sensevoice():
+    from wb import config
+    sys.path.insert(0, config.TOOLS)
+    import sensevoice
+    return sensevoice
+
+
+def test_sensevoice_output_becomes_srt():
+    sv = _sensevoice()
+    out = "\n".join(["sense_voice_model_load: loading", "[2.27-3.62] hello,大家好。", "[3.81-7.07] 这期视频主要分享一下最近。",
+                     "[7.62-9.06] 超级火的这个。", "[9.30-9.80] 。", "[20.00-24.50] <|zh|>下一句。"])
+    segs = sv.parse(out)
+    assert [t for *_, t in segs] == ["hello,大家好。", "这期视频主要分享一下最近。", "超级火的这个。", "下一句。"]
+    merged = sv.merge(segs)
+    assert merged[0] == (2.27, 7.07, "hello,大家好，这期视频主要分享一下最近。")       # 停顿 0.19 秒:并成一句,句中句号改逗号
+    assert merged[1][2] == "超级火的这个。" and merged[2][0] == 20.0                   # 停顿 0.55 秒:不并
+    srt = sv.to_srt(merged)
+    assert srt.startswith("1\n00:00:02,270 --> 00:00:07,070\nhello,大家好") and "3\n00:00:20,000 --> 00:00:24,500\n下一句。" in srt
+
+
+def test_asr_engine_setting_reaches_transcribe(env, monkeypatch, tmp_path):
+    from fastapi.testclient import TestClient
+    from wb import server, sources
+    c = TestClient(env["server"].app)
+    assert c.get("/api/config").json()["asr_engine"] == "whisper"
+    monkeypatch.setattr(server, "sensevoice_ok", lambda: False)
+    assert c.post("/api/config/asr", json={"engine": "sensevoice"}).status_code == 400
+    monkeypatch.setattr(server, "sensevoice_ok", lambda: True)
+    assert c.post("/api/config/asr", json={"engine": "sensevoice"}).json()["asr_engine"] == "sensevoice"
+    got = {}
+    base = str(tmp_path / "b")
+
+    def fake_run(cmd, log, timeout=0, env=None):
+        got.update(env)
+        open(base + ".srt", "w").write("1\n00:00:01,000 --> 00:00:02,000\n你好\n\n")
+        return 0, got.get("tail", "== 转写引擎: sensevoice\n== 完成:")
+    monkeypatch.setattr(sources, "run", fake_run)
+    monkeypatch.setattr(sources, "need", lambda n: n)
+    assert "SenseVoice" in sources.transcribe("x.mp4", base, "zh", lambda s: None) and got["ASR_ENGINE"] == "sensevoice"
+    got["tail"] = "== 转写引擎: whisper\n== 完成:"           # SenseVoice 没转出来、退回 whisper:来源照实写 whisper
+    assert "whisper" in sources.transcribe("x.mp4", base, "zh", lambda s: None)

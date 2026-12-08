@@ -3,6 +3,7 @@ import json
 import re
 import os
 import shutil
+import sys
 
 import httpx
 from contextlib import asynccontextmanager
@@ -107,7 +108,8 @@ def get_config():
     return {"model": c.model, "base_url": c.base_url, "review_model": config.review_model(), "key_ok": bool(c.api_key), "key_source": c.source,
             "provider": c.provider, "active": active, "ready": active is not None,
             "cookies_browser": config.cookies_browser(), "browsers": list(config.BROWSERS),
-            "version": update.current(), "update_check": config.update_check(), "parallel_tasks": config.parallel_tasks(), "dashscope_ok": bool(config.dashscope_key()),
+            "version": update.current(), "update_check": config.update_check(), "parallel_tasks": config.parallel_tasks(),
+            "asr_engine": config.asr_engine(), "sensevoice_ok": sensevoice_ok(), "dashscope_ok": bool(config.dashscope_key()),
             "providers": [{"id": p, "name": info["name"], "ok": av[p][0], "note": av[p][1]} for p, info in llm.PROVIDERS.items()]}
 
 
@@ -149,6 +151,27 @@ def set_dashscope(body: DashscopeKey):
         except httpx.HTTPError as e:
             raise HTTPException(400, f"连不上阿里云百炼:{e}")
     config.save_setting("dashscope_key", key)
+    return get_config()
+
+
+def sensevoice_ok():
+    """这台电脑有没有 SenseVoice 程序(只有 Windows x64 和 Apple 芯片的 Mac 有)"""
+    sys.path.insert(0, config.TOOLS)
+    import deps
+    return bool(deps.sensevoice_cli())
+
+
+class AsrPref(BaseModel):
+    engine: str
+
+
+@app.post("/api/config/asr")
+def set_asr(body: AsrPref):
+    if body.engine not in config.ASR_ENGINES:
+        raise HTTPException(400, "unknown engine")
+    if body.engine == "sensevoice" and not sensevoice_ok():
+        raise HTTPException(400, "这台电脑用不了中文快速转写(只支持 Windows 和 Apple 芯片的 Mac)")
+    config.save_setting("asr_engine", body.engine)
     return get_config()
 
 
