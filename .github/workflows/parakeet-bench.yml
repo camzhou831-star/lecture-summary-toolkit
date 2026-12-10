@@ -1,0 +1,42 @@
+name: parakeet-bench
+# 英文转写测速:sherpa-onnx + parakeet-tdt-0.6b-v2 int8 对比 whisper large-v3-turbo,Windows 只用 CPU
+on:
+  push:
+    branches: [ci/parakeet-bench]
+  workflow_dispatch:
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - name: bench
+        shell: pwsh
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
+          $B = "https://github.com/k2-fsa/sherpa-onnx/releases/download"
+          Invoke-WebRequest "$B/v2.0.4/sherpa-onnx-v2.0.4-win-x64-static-MT-Release-no-tts.tar.bz2" -OutFile so.tar.bz2
+          Invoke-WebRequest "$B/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8.tar.bz2" -OutFile pk.tar.bz2
+          Invoke-WebRequest "$B/asr-models/silero_vad.onnx" -OutFile vad.onnx
+          tar xjf so.tar.bz2; tar xjf pk.tar.bz2
+          $exe = Get-ChildItem -Recurse -Filter sherpa-onnx-vad-with-offline-asr.exe | Select-Object -First 1
+          "exe: $($exe.FullName) $($exe.Length) bytes"
+          Get-ChildItem $exe.DirectoryName | Select-Object Name, Length | Format-Table
+          Invoke-WebRequest https://github.com/ggml-org/whisper.cpp/releases/download/b5130/whisper-bin-x64.zip -OutFile w.zip
+          Expand-Archive w.zip w
+          Invoke-WebRequest https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin -OutFile turbo.bin
+          choco install ffmpeg -y --no-progress | Out-Null
+          $M = "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8"
+          # 模型自带的英文例句拼起来,重复到约 10 分钟
+          $one = (Get-ChildItem "$M/test_wavs" -Filter *.wav | ForEach-Object { "file '$($_.FullName -replace '\\','/')'" }) -join "`n"
+          Set-Content list1.txt $one; ffmpeg -loglevel error -f concat -safe 0 -i list1.txt -ar 16000 -ac 1 -c:a pcm_s16le one.wav
+          $d = [double](ffprobe -v error -show_entries format=duration -of csv=p=0 one.wav); $k = [Math]::Ceiling(600 / $d)
+          Set-Content list.txt ((1..$k | ForEach-Object { "file 'one.wav'" }) -join "`n")
+          ffmpeg -loglevel error -f concat -safe 0 -i list.txt -c copy long.wav
+          ffprobe -v error -show_entries format=duration -of csv=p=0 long.wav
+          $n = [Environment]::ProcessorCount; $t = [Math]::Min(8, $n); "CPU threads: $n, using $t"
+          $s = Get-Date
+          & $exe.FullName --silero-vad-model=vad.onnx --silero-vad-max-speech-duration=15 --encoder=$M/encoder.int8.onnx --decoder=$M/decoder.int8.onnx --joiner=$M/joiner.int8.onnx --tokens=$M/tokens.txt --model-type=nemo_transducer --num-threads=$t long.wav > pk.txt 2> pk.err
+          "PARAKEET exit=$LASTEXITCODE $(((Get-Date)-$s).TotalSeconds) s, lines $((Get-Content pk.txt).Count)"
+          Get-Content pk.txt -TotalCount 4; Get-Content pk.err -Tail 3
+          $cli = Get-ChildItem w -Recurse -Filter whisper-cli.exe | Select-Object -First 1
+          $s = Get-Date; & $cli.FullName -m turbo.bin -f long.wav -l en -t $t --no-gpu -np -otxt -of wh; "WHISPER exit=$LASTEXITCODE $(((Get-Date)-$s).TotalSeconds) s"
+          Get-Content wh.txt -TotalCount 3
