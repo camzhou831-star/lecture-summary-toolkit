@@ -1081,9 +1081,9 @@ function drawDialectCard(c) {
 }
 function drawAsrCard(c) {
   const box = $("#set-asr"); if (!box) return;
-  const cur = c.asr_engine || "whisper", ok = !!c.sensevoice_ok;
-  box.innerHTML = `<div class="asr-opts">${["whisper", "sensevoice"].map((k) => `<label>
-      <input type="radio" name="asr" value="${k}" ${k === cur ? "checked" : ""} ${k === "sensevoice" && !ok ? "disabled" : ""}>
+  const cur = c.asr_engine || "whisper", langs = c.fast_asr || [], ok = langs.length > 0;
+  box.innerHTML = `<div class="asr-opts">${["whisper", "fast"].map((k) => `<label>
+      <input type="radio" name="asr" value="${k}" ${k === cur ? "checked" : ""} ${k === "fast" && !ok ? "disabled" : ""}>
       <span><b>${t("asr_" + k)}</b><br><span class="muted small">${t("asr_" + k + "_note")}</span></span></label>`).join("")}</div>
     ${ok ? "" : `<p class="muted small" style="margin:10px 0 0">${t("asr_unsupported")}</p>`}`;
   box.querySelectorAll("input[name=asr]").forEach((r) => r.onchange = async (e) => {

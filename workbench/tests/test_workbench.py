@@ -1710,12 +1710,29 @@ def test_codex_writer_gets_contact_sheets(env, monkeypatch):
     assert "总览图已经附在用户消息后面" in sysm
 
 
-# ---------- 中文快速转写(SenseVoice) ----------
+# ---------- 快速转写(中文 SenseVoice / 英文 Parakeet) ----------
+def _parakeet():
+    from wb import config
+    sys.path.insert(0, config.TOOLS)
+    import parakeet
+    return parakeet
+
+
 def _sensevoice():
     from wb import config
     sys.path.insert(0, config.TOOLS)
     import sensevoice
     return sensevoice
+
+
+def test_parakeet_output_becomes_srt():
+    pk = _parakeet()
+    out = "0.358 -- 2.508: distribution of the wealth.\nnoise line\n48.806 -- 93.916: It's completely no. We need some other plots, to kind of give that quantitative measure. So any question?\n95.0 -- 95.5: .\n"
+    segs = pk.split_long(pk.parse(out))
+    assert segs[0] == (0.358, 2.508, "distribution of the wealth.")
+    assert [t for _, _, t in segs[1:]] == ["It's completely no.", "We need some other plots,", "to kind of give that quantitative measure.", "So any question?"]   # 一句超过 12 秒再按逗号拆
+    assert segs[1][0] == 48.806 and abs(segs[-1][1] - 93.916) < 0.01 and all(a[1] == b[0] for a, b in zip(segs[1:], segs[2:]))
+    assert pk.to_srt(segs[:1]).startswith("1\n00:00:00,358 --> 00:00:02,508\n")
 
 
 def test_sensevoice_output_becomes_srt():
@@ -1736,10 +1753,10 @@ def test_asr_engine_setting_reaches_transcribe(env, monkeypatch, tmp_path):
     from wb import server, sources
     c = TestClient(env["server"].app)
     assert c.get("/api/config").json()["asr_engine"] == "whisper"
-    monkeypatch.setattr(server, "sensevoice_ok", lambda: False)
-    assert c.post("/api/config/asr", json={"engine": "sensevoice"}).status_code == 400
-    monkeypatch.setattr(server, "sensevoice_ok", lambda: True)
-    assert c.post("/api/config/asr", json={"engine": "sensevoice"}).json()["asr_engine"] == "sensevoice"
+    monkeypatch.setattr(server, "fast_asr", lambda: [])
+    assert c.post("/api/config/asr", json={"engine": "fast"}).status_code == 400
+    monkeypatch.setattr(server, "fast_asr", lambda: ["zh", "en"])
+    assert c.post("/api/config/asr", json={"engine": "fast"}).json()["asr_engine"] == "fast"
     got = {}
     base = str(tmp_path / "b")
 
@@ -1749,6 +1766,11 @@ def test_asr_engine_setting_reaches_transcribe(env, monkeypatch, tmp_path):
         return 0, got.get("tail", "== 转写引擎: sensevoice\n== 完成:")
     monkeypatch.setattr(sources, "run", fake_run)
     monkeypatch.setattr(sources, "need", lambda n: n)
-    assert "SenseVoice" in sources.transcribe("x.mp4", base, "zh", lambda s: None) and got["ASR_ENGINE"] == "sensevoice"
-    got["tail"] = "== 转写引擎: whisper\n== 完成:"           # SenseVoice 没转出来、退回 whisper:来源照实写 whisper
+    assert "SenseVoice" in sources.transcribe("x.mp4", base, "zh", lambda s: None) and got["ASR_ENGINE"] == "fast"
+    got["tail"] = "== 转写引擎: parakeet\n== 完成:"
+    assert "Parakeet" in sources.transcribe("x.mp4", base, "en", lambda s: None)
+    got["tail"] = "== 转写引擎: whisper\n== 完成:"           # 快速转写没转出来、退回 whisper:来源照实写 whisper
     assert "whisper" in sources.transcribe("x.mp4", base, "zh", lambda s: None)
+    monkeypatch.setenv("WORKBENCH_ASR_ENGINE", "sensevoice")   # v0.9.2 存的旧值照样当快速转写
+    from wb import config
+    assert config.asr_engine() == "fast"

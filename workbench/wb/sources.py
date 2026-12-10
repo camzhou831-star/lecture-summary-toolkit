@@ -207,6 +207,7 @@ def save_meta(info_path, meta_path):
 
 WHISPER_HOW = "whisper large-v3-turbo 转写,时间精度约 ±0.5 秒,同音错字未校"
 SENSEVOICE_HOW = "SenseVoice 中文快速转写,时间精度约 ±0.3 秒,同音错字和中文里夹的英文词未校"
+PARAKEET_HOW = "Parakeet 英文快速转写,长句的时间按字数估算,误差可能有几秒,同音错字未校"
 CLOUD_HOW = "阿里云百炼 paraformer-v2 方言识别,时间精度约 ±0.5 秒,同音错字未校"
 
 
@@ -216,7 +217,7 @@ def asr_how(lang):
 
 def transcribe(media, base, lang, log):
     """语音转文字:产出 <base>.srt,返回文字稿来源说明。选了「方言」走阿里云百炼(cloud_asr.py),
-    否则调录播课工具的 transcribe.py(本机 whisper;设置里选了「中文快速转写」时中文用 SenseVoice,失败自动回到 whisper)"""
+    否则调录播课工具的 transcribe.py(本机 whisper;设置里选了「快速转写」时中文用 SenseVoice、英文用 Parakeet,失败自动回到 whisper)"""
     if lang == "dialect":
         from . import cloud_asr
         need("ffmpeg")
@@ -231,7 +232,9 @@ def transcribe(media, base, lang, log):
                      env={"OUT_BASE": base, "ASR_ENGINE": config.asr_engine()})
     if code or not os.path.exists(base + ".srt"):
         raise SourceError("转写失败:" + failure_line(tail))
-    return SENSEVOICE_HOW if "== 转写引擎: sensevoice" in tail else WHISPER_HOW
+    if "== 转写引擎: sensevoice" in tail: return SENSEVOICE_HOW
+    if "== 转写引擎: parakeet" in tail: return PARAKEET_HOW
+    return WHISPER_HOW
 
 
 def failure_line(tail):

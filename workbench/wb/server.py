@@ -109,7 +109,7 @@ def get_config():
             "provider": c.provider, "active": active, "ready": active is not None,
             "cookies_browser": config.cookies_browser(), "browsers": list(config.BROWSERS),
             "version": update.current(), "update_check": config.update_check(), "parallel_tasks": config.parallel_tasks(),
-            "asr_engine": config.asr_engine(), "sensevoice_ok": sensevoice_ok(), "dashscope_ok": bool(config.dashscope_key()),
+            "asr_engine": config.asr_engine(), "fast_asr": fast_asr(), "dashscope_ok": bool(config.dashscope_key()),
             "providers": [{"id": p, "name": info["name"], "ok": av[p][0], "note": av[p][1]} for p, info in llm.PROVIDERS.items()]}
 
 
@@ -154,11 +154,11 @@ def set_dashscope(body: DashscopeKey):
     return get_config()
 
 
-def sensevoice_ok():
-    """这台电脑有没有 SenseVoice 程序(只有 Windows x64 和 Apple 芯片的 Mac 有)"""
+def fast_asr():
+    """快速转写在这台电脑上支持哪些语言:有 SenseVoice 程序 → zh,有 Parakeet 程序 → en(都只有 Windows x64 和 Apple 芯片的 Mac 有)"""
     sys.path.insert(0, config.TOOLS)
     import deps
-    return bool(deps.sensevoice_cli())
+    return [k for k, ok in (("zh", deps.sensevoice_cli()), ("en", deps.parakeet_cli())) if ok]
 
 
 class AsrPref(BaseModel):
@@ -169,8 +169,8 @@ class AsrPref(BaseModel):
 def set_asr(body: AsrPref):
     if body.engine not in config.ASR_ENGINES:
         raise HTTPException(400, "unknown engine")
-    if body.engine == "sensevoice" and not sensevoice_ok():
-        raise HTTPException(400, "这台电脑用不了中文快速转写(只支持 Windows 和 Apple 芯片的 Mac)")
+    if body.engine == "fast" and not fast_asr():
+        raise HTTPException(400, "这台电脑用不了快速转写(只支持 Windows 和 Apple 芯片的 Mac)")
     config.save_setting("asr_engine", body.engine)
     return get_config()
 

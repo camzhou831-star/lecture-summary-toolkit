@@ -92,12 +92,14 @@ def quick_review_minutes():
         return 20.0
 
 
-ASR_ENGINES = ("whisper", "sensevoice")
+ASR_ENGINES = ("whisper", "fast")
 
 
 def asr_engine():
-    """本机转写用哪个:whisper(默认,准、支持术语表)或 sensevoice(中文快速转写,没有独显的电脑上快 5–16 倍;只对中文 / 粤语生效)"""
+    """本机转写用哪个:whisper(默认,准、支持术语表)或 fast(快速转写:中文 / 粤语用 SenseVoice、英文用 Parakeet,没有独显的电脑上快好几倍)。
+    v0.9.2 存的旧值 sensevoice 当 fast"""
     v = os.environ.get("WORKBENCH_ASR_ENGINE") or _file_config().get("asr_engine") or "whisper"
+    v = "fast" if v == "sensevoice" else v
     return v if v in ASR_ENGINES else "whisper"
 
 

@@ -31,7 +31,8 @@
 - **金句 / 考点信号**:讲师原话;考试表态用 🎯 标出(见第 4 节)。
 - **复习卡**:8–15 张(视频不足 30 分钟可以少于 8 张),每张一行,Obsidian Spaced Repetition 语法:
   - 问答卡:`RACC 中"主子句 active"的含义是什么::其它子句取值固定时,翻转主子句就翻转整个谓词`
-  - 填空卡:`MTBF = ==MTTF + MTTR==;可用性 = ==MTTF/(MTTF+MTTR)==`
+  - 填空卡:`MTBF = MTTF + ==MTTR==`
+  - 英文总结:`What is the input size of an n×n array::n²`;`In this course, "efficient" usually means ==polynomial== time.`
   - 内容优先来自考点信号和老师明说会考的点。出卡规则见第 7 节。
 - **中文或英文,二选一**,结构完全相同,只换语言,两种语言不混在一份里。专有名词、代码、公式两种语言都保留原文。复习卡语法不变。
 - **固定用语的英文写法**:转写疑似错字 `(possible transcription error: xxx)`;讲师未展开 `not elaborated by the lecturer`;口头简化 `The lecturer simplified this as …; strictly, …`;疑似课件笔误 `possibly a typo on the slide for …, to be confirmed with the lecturer`;待确认的考试信息 `⚠️ To confirm: the recording says …, the slides say …`;出处 `[Recording MM:SS]`、`[Slide pN]`、`[Other: <name>]`。
@@ -116,7 +117,7 @@
 
 借鉴 anki-flashcard-skill(Magnus Ingebrigtsen,CC BY 4.0,github.com/Psykt47/anki-flashcard-skill)的出卡规则,按本工具的卡片语法改写。
 
-- **一张卡只考一个点。** 一句话里有两个要记的点就拆成两张。填空卡的挖空一般 1–3 个词;只有少数核心定义可以整句挖空(问答卡:`什么是 X::一句话定义`)。
+- **一张卡只考一个点。** 一句话里有两个要记的点就拆成两张。填空卡一张只挖一个空,挖空一般 1–3 个词(英文同样按词数算,不挖半句话);只有少数核心定义可以整句挖空(问答卡:`什么是 X::一句话定义`)。
 - **单独拿出来也看得懂。** 复习时卡片是乱序出现的,几个月后也要能看懂在问什么:需要时在问题前加一点背景("在梯度下降里,……");不用"它""这个""他们"这类代词,直接写出指的是谁。
 - **要靠回忆,不能靠猜。** 只看题面就能猜出答案的卡(只有一个说法讲得通、或者题面已经暗示了答案)不要出;题面太宽、好几个答案都说得通的,补一点限定。不加提示,除非不加就无法确定问的是哪一类东西。
 - **挑值得记的。** 优先定义、机制、因果、分类、关键数字和结论、容易混的概念;过渡语、课堂闲聊、"下面我们来看"这类不出卡。
