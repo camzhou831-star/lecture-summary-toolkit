@@ -277,6 +277,44 @@ def sensevoice_cli():
 def ensure_sensevoice_model():
     return _ensure(os.path.join(MODEL_DIR, SV_NAME), SV_URL, "首次使用,下载 SenseVoice 模型(约 280 MB)...")
 
+# Parakeet(可选的英文快速转写,见 parakeet.py):sherpa-onnx 程序随代码放在 工具/parakeet-bin/<平台>/(官方静态版,来历见那里的 README),模型首次使用时下载
+PK_REPO = "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8/resolve/main/"
+PK_DIR = "parakeet-tdt-0.6b-v2-int8"
+PK_FILES = {"encoder.int8.onnx": 652282309, "decoder.int8.onnx": 7257753, "joiner.int8.onnx": 1739080, "tokens.txt": 9384}
+PK_VAD_NAME, PK_VAD_URL = "silero_vad.onnx", "https://huggingface.co/csukuangfj/vad/resolve/main/silero_vad.onnx"
+MODEL_SIZES[PK_VAD_NAME] = 1807522
+# 只有 Windows:Apple 芯片的 Mac 上 whisper 用 GPU 转英文比 Parakeet 用 CPU 还快(10 分钟英文 10 秒 vs 22 秒),不需要它
+PK_PLATFORMS = {("win32", "AMD64"): ("windows-x64", "sherpa-onnx-vad-with-offline-asr.exe")}
+
+def parakeet_cli():
+    """这台电脑能用的 sherpa-onnx-vad-with-offline-asr 路径;没有对应平台的程序时返回 None"""
+    import platform
+    plat = PK_PLATFORMS.get((sys.platform, platform.machine()))
+    if not plat: return None
+    cli = os.path.join(os.path.dirname(os.path.abspath(__file__)), "parakeet-bin", plat[0], plat[1])
+    if not os.path.isfile(cli): return None
+    if not WINDOWS:
+        try:
+            os.chmod(cli, 0o755)
+            subprocess.run(["xattr", "-d", "com.apple.quarantine", cli], capture_output=True)
+        except OSError: pass
+    return cli
+
+def ensure_parakeet_model():
+    """下载 parakeet 模型(4 个文件,约 630 MB)和 sherpa-onnx 用的 VAD;返回 (模型目录, VAD 路径)"""
+    d = os.path.join(MODEL_DIR, PK_DIR)
+    os.makedirs(d, exist_ok=True)
+    first = True
+    for name, size in PK_FILES.items():
+        path = os.path.join(d, name)
+        if os.path.isfile(path) and os.path.getsize(path) == size: continue
+        if os.path.isfile(path): os.remove(path)
+        if first: print("首次使用,下载 Parakeet 英文模型(约 630 MB)...", file=sys.stderr); first = False
+        download_hf(PK_REPO + name, path)
+        if os.path.getsize(path) != size:
+            os.remove(path); sys.exit(f"错误: 下载的 {name} 大小不对,多半是没下完整;已删除,请重试")
+    return d, _ensure(os.path.join(MODEL_DIR, PK_VAD_NAME), PK_VAD_URL, "首次使用,下载 VAD 模型(约 2 MB)...")
+
 def model_problem(path):
     """模型文件有问题就返回原因(文件头不是 ggml、大小不对),没问题返回 None。
     下载中途断开、镜像返回了网页时,文件存在但 whisper 读不了,报 failed to initialize whisper context(退出码 3)"""
@@ -284,7 +322,7 @@ def model_problem(path):
         size = os.path.getsize(path)
         with open(path, "rb") as f: head = f.read(4)
     except OSError as e: return f"读不了({e})"
-    if head != (b"GGUF" if path.endswith(".gguf") else b"lmgg"): return f"文件头不对,不是模型文件(可能下成了网页,{size} 字节)"
+    if not path.endswith(".onnx") and head != (b"GGUF" if path.endswith(".gguf") else b"lmgg"): return f"文件头不对,不是模型文件(可能下成了网页,{size} 字节)"
     want = MODEL_SIZES.get(os.path.basename(path))
     if want and size != want: return f"大小不对({size >> 20} MB,应为 {want >> 20} MB),多半是没下完整"
     return None

@@ -5,7 +5,8 @@
 环境变量: WHISPER_MODEL(默认 large-v3-turbo) WHISPER_MODEL_DIR  NO_VAD=1 关闭静音检测  GLOSSARY=<文件> 指定术语表  NO_GPU=1 强制 CPU
           OUT_BASE=<不带扩展名的输出路径> 让 srt/txt 用别的名字(双路录像时从另一路取声音,但产物仍归主文件名)
           WHISPER_THREADS 线程数(默认 min(8, CPU 核数))
-          ASR_ENGINE=sensevoice 中文 / 粤语改用 SenseVoice 快速转写(见 sensevoice.py;没有程序或失败时自动用 whisper)
+          ASR_ENGINE=fast       快速转写:中文 / 粤语用 SenseVoice(见 sensevoice.py),英文用 Parakeet(见 parakeet.py);
+                                没有程序或失败时自动用 whisper。旧值 sensevoice 等同 fast
           WHISPER_CHUNK_SEC 长课分段转写每段秒数(默认 1800)  NO_CHUNK=1 不分段  FORCE_CHUNK=1 非 Windows 也先分段(测试用)
 长课分段: Windows 上超过 45 分钟的课直接每 30 分钟一段转写再拼回;其它系统整段失败后才分段(整段一次读进内存,内存小的电脑会中止)
 失败回退: GPU 崩溃(如 Metal 在 agent 沙箱内、Windows GPU 版遇到驱动太旧或不支持的显卡)→ 自动用 --no-gpu 重试 → 再失败用基础参数重试 → Windows 上最后换 CPU 版 whisper.cpp
@@ -195,7 +196,27 @@ def main():
         try: total = float(dur)
         except ValueError: total = 0.0
         engine = "whisper"
-        if env.get("ASR_ENGINE") == "sensevoice" and lang in ("zh", "yue"):     # 设置里选了「中文快速转写」(见 sensevoice.py)
+        fast = env.get("ASR_ENGINE") in ("fast", "sensevoice")             # 设置里选了「快速转写」
+        if fast and lang == "en":                                           # 英文:Parakeet(见 parakeet.py)
+            import parakeet
+            pk = deps.parakeet_cli()
+            if not pk:
+                log("== 英文快速转写只在 Windows 上用(Mac 上 whisper 走 GPU 更快),用 whisper")
+            else:
+                pk_dir, pk_vad = deps.ensure_parakeet_model()
+                pk_dir = pk_dir if deps.short_path(pk_dir).isascii() else None
+                if pk_dir is None:                                       # 模型目录路径里有中文(Windows 用户名是中文):每个文件放进临时目录
+                    os.makedirs(os.path.join(tmp, "pk"), exist_ok=True)
+                    for n in deps.PK_FILES: wref(os.path.join(deps.MODEL_DIR, deps.PK_DIR, n), os.path.join("pk", n))
+                    pk_dir = "pk"
+                else:
+                    pk_dir = deps.short_path(pk_dir)
+                log(f"== 用 Parakeet 快速转写英文(线程: {threads})...")
+                if parakeet.transcribe(pk, pk_dir, wref(pk_vad, "pkvad.onnx"), os.path.basename(wav), out, threads, tmp, log):
+                    engine = "parakeet"
+                else:
+                    log("== Parakeet 没转出来,改用 whisper")
+        if fast and lang in ("zh", "yue"):                                  # 中文 / 粤语:SenseVoice(见 sensevoice.py)
             import sensevoice
             sv = deps.sensevoice_cli()
             if not sv:
@@ -208,7 +229,7 @@ def main():
                 else:
                     log("== SenseVoice 没转出来,改用 whisper")
         long_win = (deps.WINDOWS or env.get("FORCE_CHUNK") == "1") and total > CHUNK_SEC * 1.5 and env.get("NO_CHUNK", "0") != "1"
-        if engine == "sensevoice": pass
+        if engine in ("sensevoice", "parakeet"): pass
         elif long_win:                                   # Windows 多是 CPU 转写、内存也常常不大:长课直接分段,不先整段试一遍(CPU 上可能跑一小时才崩)
             log(f"== 音频较长,分成每段 {hms(CHUNK_SEC)} 转写")
             chunked()
